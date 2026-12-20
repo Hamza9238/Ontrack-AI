@@ -1,0 +1,546 @@
+"""Rich terminal UI rendering for OnTrack AI reports."""
+
+from __future__ import annotations
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+
+from ontrack.domain.discovery import ProjectStructureReport
+from ontrack.domain.layers import AGENT_REGISTRY, LAYER_CATALOG
+from ontrack.domain.models import (
+    ExecutionPlan,
+    LayerStatus,
+    ReadinessVerdict,
+    Severity,
+    UnifiedAssessmentReport,
+)
+from ontrack.sandbox.models import (
+    ExecutionStatus,
+    SandboxExecutionResult,
+    SandboxPreflightResult,
+)
+from ontrack.testing.models import (
+    ApiAuditSummary,
+    FrontendAuditSummary,
+    RegressionDiff,
+    TestSuiteRun,
+)
+
+_STATUS_STYLE: dict[LayerStatus, str] = {
+    LayerStatus.PASS: "bold green",
+    LayerStatus.FAIL: "bold red",
+    LayerStatus.PARTIAL: "bold yellow",
+    LayerStatus.NOT_TESTED: "dim cyan",
+    LayerStatus.NOT_APPLICABLE: "dim white",
+    LayerStatus.INCONCLUSIVE: "bold magenta",
+}
+
+_SEVERITY_STYLE: dict[Severity, str] = {
+    Severity.CRITICAL: "bold white on red",
+    Severity.HIGH: "bold red",
+    Severity.MEDIUM: "bold yellow",
+    Severity.LOW: "cyan",
+    Severity.INFO: "dim",
+}
+
+_VERDICT_STYLE: dict[ReadinessVerdict, str] = {
+    ReadinessVerdict.READY: "bold green",
+    ReadinessVerdict.CONDITIONAL: "bold yellow",
+    ReadinessVerdict.NEEDS_VERIFICATION: "bold cyan",
+    ReadinessVerdict.BLOCKED: "bold red",
+}
+
+
+def render_layer_catalog(console: Console) -> None:
+    """Display the 14 engineering layers, assigned agents, and required verification modes."""
+    table = Table(
+        title="OnTrack AI - 14 Engineering Layers",
+        show_lines=True,
+    )
+    table.add_column("#", justify="right", style="bold")
+    table.add_column("Engineering Layer", style="bold cyan")
+    table.add_column("Assigned Agent", style="magenta")
+    table.add_column("Verification Modes Required for Full PASS")
+    table.add_column("Evaluates")
+
+    for defn in LAYER_CATALOG:
+        agent_name = AGENT_REGISTRY[defn.agent].display_name
+        modes = ", ".join(m.value for m in defn.required_for_full_pass)
+        table.add_row(
+            str(defn.order),
+            defn.display_name,
+            agent_name,
+            modes,
+            defn.evaluates,
+        )
+
+    console.print(table)
+
+
+def render_discovery_report(report: ProjectStructureReport, console: Console) -> None:
+    """Render Phase 1 Project Discovery & Structure Report."""
+    p = report.profile
+    header = (
+        f"[bold]Project:[/bold] {p.project_name}\n"
+        f"[bold]Source:[/bold] {p.source_type.value} ({p.source_location})\n"
+        f"[bold]Primary Language:[/bold] {p.primary_language or 'Unknown'}\n"
+        f"[bold]Size:[/bold] {p.total_files} files | {p.total_directories} dirs | {p.total_lines:,} lines"
+    )
+    console.print(Panel(header, title="OnTrack AI - Project Discovery Report", border_style="cyan"))
+
+    if p.languages:
+        lang_table = Table(title="Languages")
+        lang_table.add_column("Language", style="bold")
+        lang_table.add_column("Files", justify="right")
+        lang_table.add_column("Lines", justify="right")
+        lang_table.add_column("Share", justify="right")
+        for stat in p.languages[:12]:
+            lang_table.add_row(
+                stat.language,
+                str(stat.file_count),
+                f"{stat.line_count:,}",
+                f"{stat.percentage:.1f}%",
+            )
+        console.print(lang_table)
+
+    if p.frameworks:
+        fw_table = Table(title="Detected Frameworks & Capabilities")
+        fw_table.add_column("Category", style="magenta")
+        fw_table.add_column("Framework / Tool", style="bold cyan")
+        fw_table.add_column("Confidence")
+        fw_table.add_column("Evidence Files")
+        for fw in p.frameworks:
+            fw_table.add_row(
+                fw.category,
+                fw.name,
+                fw.confidence,
+                ", ".join(fw.evidence_files[:3]),
+            )
+        console.print(fw_table)
+
+    if p.infra_artifacts:
+        infra_table = Table(title="Infrastructure & Configuration Artifacts")
+        infra_table.add_column("Kind", style="yellow")
+        infra_table.add_column("Path", style="bold")
+        infra_table.add_column("Summary")
+        for art in p.infra_artifacts:
+            infra_table.add_row(art.kind, art.path, art.summary)
+        console.print(infra_table)
+
+    if p.dependencies:
+        dep_table = Table(title=f"Dependencies ({len(p.dependencies)} total)")
+        dep_table.add_column("Ecosystem", style="cyan")
+        dep_table.add_column("Package", style="bold")
+        dep_table.add_column("Version Spec")
+        dep_table.add_column("Scope")
+        dep_table.add_column("Manifest")
+        for dep in p.dependencies[:25]:
+            dep_table.add_row(
+                dep.ecosystem,
+                dep.name,
+                dep.version_spec,
+                "dev" if dep.is_dev else "runtime",
+                dep.source_file,
+            )
+        console.print(dep_table)
+        if len(p.dependencies) > 25:
+            console.print(f"[dim]... and {len(p.dependencies) - 25} more dependencies.[/dim]")
+
+    if report.warnings:
+        console.print(
+            Panel(
+                "\n".join(f"- {w}" for w in report.warnings),
+                title="Discovery Warnings",
+                border_style="yellow",
+            )
+        )
+
+
+def render_execution_plan(plan: ExecutionPlan, console: Console) -> None:
+    """Render the Central Orchestrator's 14-layer execution plan."""
+    table = Table(
+        title=f"Central Orchestrator Execution Plan - {plan.project_name}",
+        show_lines=True,
+    )
+    table.add_column("#", justify="right")
+    table.add_column("Layer", style="bold cyan")
+    table.add_column("Agent", style="magenta")
+    table.add_column("Applicable")
+    table.add_column("Planned Checks", overflow="fold")
+    table.add_column("Unverified Modes (Future Phases)", overflow="fold")
+
+    for lp in plan.layers:
+        agent_name = AGENT_REGISTRY[lp.assigned_agent].display_name
+        app_text = Text("YES", style="bold green") if lp.applicable else Text("NO", style="dim")
+        checks_str = ", ".join(lp.planned_checks) if lp.planned_checks else "-"
+        unverified_str = (
+            ", ".join(m.value for m in lp.verification_modes_unverified)
+            if lp.verification_modes_unverified
+            else "-"
+        )
+        table.add_row(
+            str(lp.order),
+            lp.display_name,
+            agent_name,
+            app_text,
+            checks_str,
+            unverified_str,
+        )
+
+    console.print(table)
+    for note in plan.notes:
+        console.print(f"[dim]Note: {note}[/dim]")
+
+
+def render_unified_report(report: UnifiedAssessmentReport, console: Console) -> None:
+    """Render the full 14-Layer Unified Engineering Assessment Report."""
+    rd = report.release_decision
+    verdict_style = _VERDICT_STYLE[rd.verdict]
+    summary_text = (
+        f"[bold]Report ID:[/bold] {report.report_id}\n"
+        f"[bold]Project:[/bold] {report.project.project_name} ({report.project.primary_language or 'Unknown'})\n"
+        f"[bold]Release Decision:[/bold] [{verdict_style}]{rd.verdict.value}[/{verdict_style}]\n"
+        f"[bold]Summary:[/bold] {rd.summary}\n"
+        f"[bold]Evidence Records:[/bold] {len(report.evidence_store)} | "
+        f"[bold]Findings:[/bold] {len(report.findings)}"
+    )
+    console.print(
+        Panel(
+            summary_text,
+            title="OnTrack AI - Unified 14-Layer Engineering Assessment",
+            border_style="red" if rd.verdict == ReadinessVerdict.BLOCKED else "cyan",
+        )
+    )
+
+    layer_table = Table(title="14-Layer Assessment Matrix", show_lines=True)
+    layer_table.add_column("#", justify="right")
+    layer_table.add_column("Engineering Layer", style="bold")
+    layer_table.add_column("Agent", style="magenta")
+    layer_table.add_column("Status")
+    layer_table.add_column("Findings", justify="right")
+    layer_table.add_column("Evidence", justify="right")
+    layer_table.add_column("Verification Details")
+
+    for la in report.layer_assessments:
+        status_text = Text(la.status.value, style=_STATUS_STYLE[la.status])
+        agent_name = AGENT_REGISTRY[la.assigned_agent].display_name
+        layer_table.add_row(
+            str(la.order),
+            la.display_name,
+            agent_name,
+            status_text,
+            str(len(la.finding_ids)),
+            str(len(la.evidence_ids)),
+            la.status_reason,
+        )
+
+    console.print(layer_table)
+
+    if report.findings:
+        f_table = Table(title="Confirmed Findings (Evidence-Backed)", show_lines=True)
+        f_table.add_column("ID", style="dim")
+        f_table.add_column("Severity")
+        f_table.add_column("Layer", style="cyan")
+        f_table.add_column("Rule")
+        f_table.add_column("Title & Location", style="bold")
+        f_table.add_column("Evidence IDs")
+
+        severity_rank = {
+            Severity.CRITICAL: 0,
+            Severity.HIGH: 1,
+            Severity.MEDIUM: 2,
+            Severity.LOW: 3,
+            Severity.INFO: 4,
+        }
+        sorted_findings = sorted(
+            report.findings, key=lambda f: (severity_rank[f.severity], f.layer.value, f.rule_id)
+        )
+        for f in sorted_findings:
+            loc_strs = []
+            for loc in f.affected_locations[:2]:
+                if loc.file_path:
+                    part = loc.file_path + (f":{loc.line_start}" if loc.line_start else "")
+                    loc_strs.append(part)
+                elif loc.endpoint:
+                    loc_strs.append(loc.endpoint)
+            title_cell = f.title + (f"\n[dim]{', '.join(loc_strs)}[/dim]" if loc_strs else "")
+            f_table.add_row(
+                f.finding_id,
+                Text(f.severity.value.upper(), style=_SEVERITY_STYLE[f.severity]),
+                f.layer.value,
+                f.rule_id,
+                title_cell,
+                ", ".join(f.evidence_ids),
+            )
+        console.print(f_table)
+
+    if rd.blocking_reasons:
+        console.print(
+            Panel(
+                "\n".join(f"- {r}" for r in rd.blocking_reasons),
+                title="Release Blockers",
+                border_style="red",
+            )
+        )
+
+    if rd.verification_gaps:
+        console.print(
+            Panel(
+                "\n".join(f"- {g}" for g in rd.verification_gaps),
+                title="Unverified Layers / Remaining Verification Gaps",
+                border_style="yellow",
+            )
+        )
+
+
+def render_sandbox_preflight(preflight: SandboxPreflightResult, console: Console) -> None:
+    """Render Docker sandbox preflight diagnostics."""
+    status_label = "[bold green]AVAILABLE[/bold green]" if preflight.available else "[bold red]UNAVAILABLE[/bold red]"
+    lines = [
+        f"[bold]Sandbox Status:[/bold] {status_label}",
+        f"[bold]Docker Binary:[/bold] {preflight.docker_binary or 'not found'}",
+        f"[bold]Client Version:[/bold] {preflight.client_version or 'unknown'}",
+        f"[bold]Daemon Reachable:[/bold] {'yes' if preflight.daemon_reachable else 'no'}",
+        f"[bold]Server Version:[/bold] {preflight.server_version or 'unknown'}",
+    ]
+    if preflight.error:
+        lines.append(f"[bold red]Error:[/bold red] {preflight.error}")
+    if preflight.recommended_actions:
+        lines.append("[bold]Next Steps:[/bold]")
+        for action in preflight.recommended_actions:
+            lines.append(f"  - {action}")
+
+    console.print(
+        Panel(
+            "\n".join(lines),
+            title="OnTrack AI - Phase 2 Docker Sandbox Preflight",
+            border_style="green" if preflight.available else "yellow",
+        )
+    )
+
+
+def render_sandbox_result(result: SandboxExecutionResult, console: Console) -> None:
+    """Render execution telemetry and collected artifacts from a sandbox run."""
+    status_styles = {
+        ExecutionStatus.SUCCEEDED: "bold green",
+        ExecutionStatus.FAILED: "bold red",
+        ExecutionStatus.TIMED_OUT: "bold yellow",
+        ExecutionStatus.UNAVAILABLE: "bold yellow",
+        ExecutionStatus.ERROR: "bold red",
+    }
+    st_style = status_styles[result.status]
+    summary = (
+        f"[bold]Run ID:[/bold] {result.run_id} | [bold]Step:[/bold] {result.step_id}\n"
+        f"[bold]Status:[/bold] [{st_style}]{result.status.value.upper()}[/{st_style}] "
+        f"(exit_code={result.exit_code}, timed_out={result.timed_out}, duration={result.duration_seconds:.2f}s)\n"
+        f"[bold]Image:[/bold] {result.image}\n"
+        f"[bold]Network Policy:[/bold] {result.network_policy.value}\n"
+        f"[bold]Resource Limits:[/bold] memory={result.limits.memory_mb}m, "
+        f"swap={result.limits.memory_swap_mb}m, cpus={result.limits.cpus}, pids={result.limits.pids_limit}\n"
+        f"[bold]Artifact Directory:[/bold] {result.artifact_dir or 'none'}"
+    )
+    if result.error_message:
+        summary += f"\n[bold red]Error:[/bold red] {result.error_message}"
+
+    console.print(
+        Panel(
+            summary,
+            title="OnTrack AI - Sandboxed Execution Telemetry",
+            border_style="green" if result.status == ExecutionStatus.SUCCEEDED else "red",
+        )
+    )
+
+    if result.artifacts:
+        table = Table(title="Collected Artifacts (SHA-256 Verified)")
+        table.add_column("Relative Path", style="bold cyan")
+        table.add_column("Size (bytes)", justify="right")
+        table.add_column("SHA-256 (prefix)")
+        table.add_column("Truncated")
+        for art in result.artifacts:
+            table.add_row(
+                art.relative_path,
+                f"{art.size_bytes:,}",
+                art.sha256[:16],
+                "yes" if art.truncated else "no",
+            )
+        console.print(table)
+
+
+def render_test_suite_run(suite: TestSuiteRun, console: Console) -> None:
+    """Render Phase 3 unit/integration test execution, coverage, and flakiness report."""
+    ok = suite.exit_code == 0 and suite.failed == 0 and suite.errors == 0
+    status_badge = "[bold green]PASSED[/bold green]" if ok else "[bold red]FAILED[/bold red]"
+    cov_line = (
+        f"{suite.coverage.line_coverage_pct:.1f}% "
+        f"({suite.coverage.covered_statements}/{suite.coverage.total_statements} stmts via {suite.coverage.tool})"
+        if suite.coverage and suite.coverage.measured
+        else "not measured"
+    )
+    cats = ", ".join(f"{k}: {v}" for k, v in suite.category_counts.items()) or "none"
+    summary = (
+        f"[bold]Project:[/bold] {suite.project_name}\n"
+        f"[bold]Outcome:[/bold] {status_badge} (exit_code={suite.exit_code}, duration={suite.duration_seconds:.2f}s)\n"
+        f"[bold]Counts:[/bold] total={suite.total_tests} | passed={suite.passed} | failed={suite.failed} | "
+        f"errors={suite.errors} | skipped={suite.skipped}\n"
+        f"[bold]Categories:[/bold] {cats}\n"
+        f"[bold]Coverage:[/bold] {cov_line}"
+    )
+    if suite.flakiness is not None:
+        summary += (
+            f"\n[bold]Flakiness ({suite.flakiness.runs_executed} runs):[/bold] "
+            f"{len(suite.flakiness.flaky_tests)} flaky test(s)"
+        )
+    console.print(
+        Panel(
+            summary,
+            title="OnTrack AI - Phase 3 Functional Test Suite Report",
+            border_style="green" if ok else "red",
+        )
+    )
+
+    if suite.coverage and suite.coverage.files:
+        cov_table = Table(title="Line Coverage Breakdown")
+        cov_table.add_column("File", style="bold cyan")
+        cov_table.add_column("Covered / Total", justify="right")
+        cov_table.add_column("Coverage %", justify="right")
+        for fstat in suite.coverage.files[:20]:
+            cov_table.add_row(
+                fstat.file_path,
+                f"{fstat.covered} / {fstat.statements}",
+                f"{fstat.line_rate:.1f}%",
+            )
+        console.print(cov_table)
+
+    if suite.flakiness and suite.flakiness.flaky_tests:
+        flaky_table = Table(title="Flaky Tests Detected", show_lines=True)
+        flaky_table.add_column("Test Node ID", style="bold yellow")
+        flaky_table.add_column("Passes", justify="right")
+        flaky_table.add_column("Failures", justify="right")
+        flaky_table.add_column("Outcome Sequence")
+        for ft in suite.flakiness.flaky_tests:
+            flaky_table.add_row(
+                ft.node_id,
+                str(ft.pass_count),
+                str(ft.fail_count),
+                " -> ".join(o.value for o in ft.outcomes),
+            )
+        console.print(flaky_table)
+
+
+def render_regression_diff(diff: RegressionDiff, console: Console) -> None:
+    """Render Phase 3 regression analysis comparing baseline vs current test run."""
+    verdict = (
+        "[bold red]REGRESSION DETECTED[/bold red]"
+        if diff.has_regressions
+        else "[bold green]NO REGRESSIONS[/bold green]"
+    )
+    delta_str = (
+        f"{diff.coverage_delta_pct:+.2f}%"
+        if diff.coverage_delta_pct is not None
+        else "n/a"
+    )
+    body = (
+        f"[bold]Verdict:[/bold] {verdict}\n"
+        f"[bold]Summary:[/bold] {diff.summary}\n"
+        f"[bold]Newly Failing:[/bold] {len(diff.newly_failing_tests)} | "
+        f"[bold]Newly Passing:[/bold] {len(diff.newly_passing_tests)} | "
+        f"[bold]Still Failing:[/bold] {len(diff.still_failing_tests)}\n"
+        f"[bold]Added Tests:[/bold] {len(diff.added_tests)} | [bold]Removed Tests:[/bold] {len(diff.removed_tests)}\n"
+        f"[bold]Coverage Delta:[/bold] {delta_str}"
+    )
+    console.print(
+        Panel(
+            body,
+            title="OnTrack AI - Regression Analysis",
+            border_style="red" if diff.has_regressions else "green",
+        )
+    )
+    if diff.newly_failing_tests:
+        console.print(
+            Panel(
+                "\n".join(f"- {t}" for t in diff.newly_failing_tests),
+                title="Newly Failing Tests (Regressions)",
+                border_style="red",
+            )
+        )
+
+
+def render_api_audit(summary: ApiAuditSummary, console: Console) -> None:
+    """Render Phase 3 API discovery and contract/boundary/authz test results."""
+    status_text = (
+        "[bold green]EXECUTED[/bold green]"
+        if summary.runtime_executed
+        else "[bold yellow]SKIPPED[/bold yellow]"
+    )
+    header = (
+        f"[bold]Target:[/bold] {summary.target}\n"
+        f"[bold]Status:[/bold] {status_text} (OpenAPI: {summary.openapi_source or 'none'})\n"
+        f"[bold]Endpoints Discovered:[/bold] {len(summary.endpoints_discovered)} | "
+        f"[bold]Tests Run:[/bold] {len(summary.results)} "
+        f"(passed={summary.passed_count}, failed={summary.failed_count})\n"
+        f"[bold]Auth Exposures:[/bold] {summary.unauthorized_exposure_count} | "
+        f"[bold]5xx Errors:[/bold] {summary.server_error_count} | "
+        f"[bold]Schema Violations:[/bold] {summary.schema_violation_count}"
+    )
+    if summary.skip_reason:
+        header += f"\n[bold yellow]Skip Reason:[/bold yellow] {summary.skip_reason}"
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 3 API Testing Report (Layer 4)",
+            border_style="red" if summary.failed_count else "cyan",
+        )
+    )
+    if summary.results:
+        tbl = Table(title="Generated API Test Cases", show_lines=True)
+        tbl.add_column("ID", style="dim")
+        tbl.add_column("Kind", style="magenta")
+        tbl.add_column("Request", style="bold")
+        tbl.add_column("Status", justify="right")
+        tbl.add_column("Result")
+        tbl.add_column("Details")
+        for r in summary.results:
+            res_txt = Text("PASS", style="bold green") if r.passed else Text("FAIL", style="bold red")
+            tbl.add_row(
+                r.case.case_id,
+                r.case.kind,
+                f"{r.case.method} {r.case.resolved_path}",
+                str(r.actual_status_code or "-"),
+                res_txt,
+                r.failure_reason or f"OK ({r.duration_ms:.1f}ms)",
+            )
+        console.print(tbl)
+
+
+def render_frontend_audit(summary: FrontendAuditSummary, console: Console) -> None:
+    """Render Phase 3 Frontend static + Playwright E2E report."""
+    header = (
+        f"[bold]Static Files Scanned:[/bold] {summary.files_scanned}\n"
+        f"[bold]Playwright Installed:[/bold] {'yes' if summary.playwright_available else 'no'}\n"
+        f"[bold]Browser E2E Executed:[/bold] {'yes' if summary.runtime_executed else 'no'}"
+        + (f" ({summary.target_url})" if summary.target_url else "")
+        + f"\n[bold]Issues Found:[/bold] {len(summary.issues)}"
+    )
+    if summary.skip_reason:
+        header += f"\n[bold yellow]Browser E2E Note:[/bold yellow] {summary.skip_reason}"
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 3 Frontend Audit (Layer 3)",
+            border_style="red" if summary.issues else "cyan",
+        )
+    )
+    if summary.issues:
+        tbl = Table(title="Frontend UI, Validation & Accessibility Issues", show_lines=True)
+        tbl.add_column("Rule", style="cyan")
+        tbl.add_column("Severity")
+        tbl.add_column("Category", style="magenta")
+        tbl.add_column("Title", style="bold")
+        tbl.add_column("Location")
+        for iss in summary.issues:
+            loc = f"{iss.file_or_url}:{iss.line}" if iss.line else iss.file_or_url
+            tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, loc)
+        console.print(tbl)
+

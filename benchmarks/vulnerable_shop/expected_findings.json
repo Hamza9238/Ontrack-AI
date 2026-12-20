@@ -1,0 +1,102 @@
+{
+  "name": "vulnerable_shop",
+  "description": "Intentionally flawed FastAPI app containing planted defects across 9 engineering layers.",
+  "expected_findings": [
+    {
+      "rule_id": "ARCH-001",
+      "layer": "system_architecture",
+      "expected_severity": "high",
+      "description": "Circular import between app.auth and app.orders"
+    },
+    {
+      "rule_id": "API-001",
+      "layer": "apis_backend",
+      "expected_severity": "high",
+      "description": "Wildcard CORS combined with allow_credentials=True"
+    },
+    {
+      "rule_id": "DB-001",
+      "layer": "databases_storage",
+      "expected_severity": "medium",
+      "description": "SQLAlchemy models defined without migration tooling"
+    },
+    {
+      "rule_id": "AUTH-001",
+      "layer": "auth_permissions",
+      "expected_severity": "critical",
+      "description": "MD5 used for password hashing"
+    },
+    {
+      "rule_id": "AUTH-002",
+      "layer": "auth_permissions",
+      "expected_severity": "critical",
+      "description": "JWT signature verification disabled"
+    },
+    {
+      "rule_id": "AUTH-003",
+      "layer": "auth_permissions",
+      "expected_severity": "critical",
+      "description": "Admin route /admin/users lacks authorization guard"
+    },
+    {
+      "rule_id": "INFRA-001",
+      "layer": "hosting_cloud",
+      "expected_severity": "high",
+      "description": "Dockerfile runs container as root"
+    },
+    {
+      "rule_id": "INFRA-002",
+      "layer": "hosting_cloud",
+      "expected_severity": "medium",
+      "description": "Dockerfile missing HEALTHCHECK instruction"
+    },
+    {
+      "rule_id": "INFRA-003",
+      "layer": "hosting_cloud",
+      "expected_severity": "medium",
+      "description": "Dockerfile uses unpinned python:latest base image"
+    },
+    {
+      "rule_id": "INFRA-004",
+      "layer": "hosting_cloud",
+      "expected_severity": "high",
+      "description": "docker-compose service missing CPU/memory resource limits"
+    },
+    {
+      "rule_id": "CICD-002",
+      "layer": "cicd_version_control",
+      "expected_severity": "high",
+      "description": "GitHub Actions workflow deploys without running tests"
+    },
+    {
+      "rule_id": "SEC-004",
+      "layer": "security",
+      "expected_severity": "critical",
+      "description": "Hardcoded SECRET_KEY literal in app/auth.py"
+    },
+    {
+      "rule_id": "SEC-005",
+      "layer": "security",
+      "expected_severity": "critical",
+      "description": "SQL injection via f-string interpolation in app/main.py"
+    },
+    {
+      "rule_id": "OBS-001",
+      "layer": "error_tracking_logs",
+      "expected_severity": "medium",
+      "description": "Swallowed exception in app/orders.py"
+    },
+    {
+      "rule_id": "MON-001",
+      "layer": "monitoring_alerts",
+      "expected_severity": "medium",
+      "description": "Prometheus scrape config without alert rules"
+    },
+    {
+      "rule_id": "TEST-001",
+      "layer": "testing",
+      "expected_severity": "high",
+      "description": "No automated tests present"
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+"""CLI integration tests for Typer commands."""
+
+from pathlib import Path
+from typer.testing import CliRunner
+
+from ontrack.cli import app
+
+runner = CliRunner()
+BENCHMARK_DIR = Path(__file__).resolve().parent.parent / "benchmarks" / "vulnerable_shop"
+
+
+def test_cli_layers_command() -> None:
+    result = runner.invoke(app, ["layers"])
+    assert result.exit_code == 0
+    assert "System Design" in result.stdout
+    assert "Scaling" in result.stdout
+
+
+def test_cli_discover_and_plan_commands() -> None:
+    disc = runner.invoke(app, ["discover", str(BENCHMARK_DIR)])
+    assert disc.exit_code == 0
+    assert "vulnerable_shop" in disc.stdout
+    assert "FastAPI" in disc.stdout
+
+    plan = runner.invoke(app, ["plan", str(BENCHMARK_DIR)])
+    assert plan.exit_code == 0
+    assert "Central Orchestrator Execution Plan" in plan.stdout
+
+
+def test_cli_audit_exports_json_and_markdown(tmp_path: Path) -> None:
+    json_file = tmp_path / "report.json"
+    md_file = tmp_path / "report.md"
+
+    result = runner.invoke(
+        app,
+        [
+            "audit",
+            str(BENCHMARK_DIR),
+            "--json",
+            str(json_file),
+            "--markdown",
+            str(md_file),
+        ],
+    )
+    assert result.exit_code == 0
+    assert "BLOCKED" in result.stdout
+    assert json_file.exists()
+    assert md_file.exists()
+    assert "Deterministic Evidence Store" in md_file.read_text(encoding="utf-8")
+
+
+def test_cli_benchmark_command() -> None:
+    result = runner.invoke(app, ["benchmark", str(BENCHMARK_DIR)])
+    assert result.exit_code == 0
+    assert "100.0%" in result.stdout
+    assert "YES" in result.stdout
+
+
+def test_cli_sandbox_check_and_plan_with_sandbox() -> None:
+    check_res = runner.invoke(app, ["sandbox", "check"], env={"COLUMNS": "160"})
+    assert check_res.exit_code == 0
+    assert "Docker Sandbox Preflight" in check_res.stdout
+
+    plan_res = runner.invoke(
+        app, ["plan", str(BENCHMARK_DIR), "--sandbox"], env={"COLUMNS": "180"}
+    )
+    assert plan_res.exit_code == 0
+    assert "Phase 2" in plan_res.stdout
+    assert "Docker sandbox checks" in plan_res.stdout
+    assert "infra.sandbox_docker_build" in plan_res.stdout
+
+
+def test_cli_phase3_test_commands(tmp_path: Path) -> None:
+    api_res = runner.invoke(
+        app, ["test", "api", str(BENCHMARK_DIR)], env={"COLUMNS": "180"}
+    )
+    assert api_res.exit_code == 0
+    assert "API Testing Report" in api_res.stdout
+    assert "/admin/users" in api_res.stdout
+
+    # Test suite + baseline save + regression diff
+    mini = tmp_path / "mini_proj"
+    (mini / "tests").mkdir(parents=True)
+    (mini / "tests" / "test_ok.py").write_text("def test_ok():\n    assert 1 == 1\n", encoding="utf-8")
+    baseline_file = tmp_path / "baseline.json"
+
+    suite_res = runner.invoke(
+        app,
+        ["test", "suite", str(mini), "--no-coverage", "--save-baseline", str(baseline_file)],
+        env={"COLUMNS": "160"},
+    )
+    assert suite_res.exit_code == 0
+    assert baseline_file.exists()
+
+    reg_res = runner.invoke(
+        app,
+        ["test", "regression", str(baseline_file), str(mini), "--no-coverage"],
+        env={"COLUMNS": "160"},
+    )
+    assert reg_res.exit_code == 0
+    assert "NO REGRESSIONS" in reg_res.stdout
+
+

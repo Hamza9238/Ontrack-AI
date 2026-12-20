@@ -1,0 +1,341 @@
+"""OnTrack AI Typer CLI."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import shlex
+from typing import Optional
+
+from rich.console import Console
+from rich.table import Table
+import typer
+
+from ontrack import __version__
+from ontrack.benchmark import evaluate_benchmark
+from ontrack.discovery.ingest import open_project_source
+from ontrack.discovery.scanner import discover_project
+from ontrack.orchestrator.checks.static_baseline import get_default_checks
+from ontrack.orchestrator.engine import run_audit
+from ontrack.orchestrator.planner import ExecutionPlanner
+from ontrack.reporting.console import (
+    render_api_audit,
+    render_discovery_report,
+    render_execution_plan,
+    render_frontend_audit,
+    render_layer_catalog,
+    render_regression_diff,
+    render_sandbox_preflight,
+    render_sandbox_result,
+    render_test_suite_run,
+    render_unified_report,
+)
+from ontrack.reporting.exporters import export_report_json, export_report_markdown
+from ontrack.sandbox.artifacts import ArtifactStore
+from ontrack.sandbox.checks import get_sandbox_checks
+from ontrack.sandbox.docker_runner import DockerSandboxBackend
+from ontrack.sandbox.models import NetworkPolicy, ResourceLimits, SandboxSpec
+from ontrack.testing.api_engine import ApiTestingEngine
+from ontrack.testing.checks import get_functional_checks
+from ontrack.testing.frontend_engine import FrontendTestingEngine
+from ontrack.testing.models import TestSuiteRun
+from ontrack.testing.runner import FunctionalTestRunner, compare_regression
+
+app = typer.Typer(
+    name="ontrack",
+    help="OnTrack AI - 14-Layer Software Engineering Audit, Testing, and Production Readiness Platform.",
+    no_args_is_help=True,
+)
+sandbox_app = typer.Typer(
+    name="sandbox",
+    help="Phase 2 Secure Execution Engine: Docker sandbox preflight and isolated execution.",
+    no_args_is_help=True,
+)
+test_app = typer.Typer(
+    name="test",
+    help="Phase 3 Functional Testing Engine: unit/integration/coverage, flakiness, regression, API, and Frontend E2E.",
+    no_args_is_help=True,
+)
+app.add_typer(sandbox_app, name="sandbox")
+app.add_typer(test_app, name="test")
+console = Console()
+
+
+@app.command("version")
+def version_cmd() -> None:
+    """Show OnTrack AI CLI version."""
+    console.print(f"OnTrack AI v{__version__}")
+
+
+@app.command("layers")
+def layers_cmd() -> None:
+    """List all 14 engineering layers, assigned agents, and required verification modes."""
+    render_layer_catalog(console)
+
+
+@app.command("discover")
+def discover_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    json_out: Optional[Path] = typer.Option(
+        None, "--json", "-j", help="Optional path to save discovery report as JSON."
+    ),
+) -> None:
+    """Run Phase 1 Project Discovery & Structure Analysis."""
+    report = discover_project(target)
+    render_discovery_report(report, console)
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[green]Saved discovery JSON to {json_out}[/green]")
+
+
+@app.command("plan")
+def plan_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    sandbox: bool = typer.Option(
+        False, "--sandbox", help="Include Phase 2 Docker sandbox checks in the execution plan."
+    ),
+    functional: bool = typer.Option(
+        False, "--functional", help="Include Phase 3 functional testing checks (API, Frontend, Coverage)."
+    ),
+) -> None:
+    """Generate the Central Orchestrator's tailored 14-layer execution plan for a project."""
+    discovery = discover_project(target)
+    checks = list(get_default_checks())
+    if sandbox:
+        checks.extend(get_sandbox_checks())
+    if functional:
+        checks.extend(get_functional_checks())
+    planner = ExecutionPlanner(checks)
+    execution_plan = planner.build_plan(discovery.profile)
+    render_execution_plan(execution_plan, console)
+
+
+@app.command("audit")
+def audit_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    sandbox: bool = typer.Option(
+        False,
+        "--sandbox",
+        help="Enable Phase 2 hardened Docker sandbox checks (Dockerfile build & isolated pytest).",
+    ),
+    functional: bool = typer.Option(
+        False,
+        "--functional",
+        help="Enable Phase 3 functional testing (unit/integration/coverage, API contract tests, Frontend checks).",
+    ),
+    api_url: Optional[str] = typer.Option(
+        None, "--api-url", help="Optional live base URL for API functional tests (e.g. http://localhost:8000)."
+    ),
+    asgi_app: Optional[str] = typer.Option(
+        None, "--asgi-app", help="Optional ASGI module:attr target for in-process FastAPI testing (e.g. app.main:app)."
+    ),
+    frontend_url: Optional[str] = typer.Option(
+        None, "--frontend-url", help="Optional live frontend URL for Playwright E2E checks."
+    ),
+    flakiness_runs: int = typer.Option(
+        1, "--flakiness-runs", min=1, max=10, help="Repeat test suite N times to detect flaky tests."
+    ),
+    min_coverage: float = typer.Option(
+        60.0, "--min-coverage", min=0.0, max=100.0, help="Minimum acceptable line coverage percentage."
+    ),
+    artifacts_dir: Path = typer.Option(
+        Path(".ontrack-artifacts"),
+        "--artifacts-dir",
+        help="Directory where sandbox logs and artifacts are collected.",
+    ),
+    json_out: Optional[Path] = typer.Option(
+        None, "--json", "-j", help="Save Unified Assessment Report as JSON."
+    ),
+    markdown_out: Optional[Path] = typer.Option(
+        None, "--markdown", "-m", help="Save Unified Assessment Report as Markdown."
+    ),
+) -> None:
+    """Run a 14-layer evidence-backed engineering assessment on a target project."""
+    report = run_audit(
+        target,
+        enable_sandbox=sandbox,
+        enable_functional=functional,
+        artifacts_dir=artifacts_dir,
+        api_url=api_url,
+        asgi_app=asgi_app,
+        frontend_url=frontend_url,
+        flakiness_runs=flakiness_runs,
+        min_coverage_pct=min_coverage,
+    )
+    render_unified_report(report, console)
+
+    if json_out is not None:
+        export_report_json(report, json_out)
+        console.print(f"[green]Saved JSON report to {json_out}[/green]")
+    if markdown_out is not None:
+        export_report_markdown(report, markdown_out)
+        console.print(f"[green]Saved Markdown report to {markdown_out}[/green]")
+
+
+@app.command("benchmark")
+def benchmark_cmd(
+    benchmark_dir: Path = typer.Argument(
+        Path("benchmarks/vulnerable_shop"),
+        help="Path to a benchmark sample app containing expected_findings.json.",
+    ),
+    repeats: int = typer.Option(2, "--repeats", "-r", min=1, help="Number of runs to test determinism."),
+) -> None:
+    """Evaluate OnTrack AI's detection precision, recall, and determinism on a benchmark fixture."""
+    metrics = evaluate_benchmark(benchmark_dir, repeat_runs=repeats)
+
+    table = Table(title=f"Benchmark Evaluation - {metrics.benchmark_name}", show_lines=True)
+    table.add_column("Metric", style="bold cyan")
+    table.add_column("Value")
+    table.add_row("Expected Defects", str(metrics.expected_count))
+    table.add_row("Detected Expected", f"{len(metrics.detected_expected_rules)} ({', '.join(metrics.detected_expected_rules)})")
+    table.add_row("Missed Expected", f"{len(metrics.missed_expected_rules)} ({', '.join(metrics.missed_expected_rules) or 'none'})")
+    table.add_row("Unexpected / Extra Rules", f"{len(metrics.unexpected_rules)} ({', '.join(metrics.unexpected_rules) or 'none'})")
+    table.add_row("Severity Mismatches", ", ".join(metrics.severity_mismatches) or "none")
+    table.add_row("Recall", f"{metrics.recall * 100:.1f}%")
+    table.add_row("Precision", f"{metrics.precision * 100:.1f}%")
+    table.add_row("Deterministic Across Runs", "YES" if metrics.is_deterministic else "NO")
+    console.print(table)
+
+
+@sandbox_app.command("check")
+def sandbox_check_cmd() -> None:
+    """Verify Docker CLI and daemon availability for hardened sandbox execution."""
+    backend = DockerSandboxBackend()
+    preflight = backend.check_availability()
+    render_sandbox_preflight(preflight, console)
+
+
+@sandbox_app.command("run")
+def sandbox_run_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    cmd: str = typer.Option(
+        ...,
+        "--cmd",
+        "-c",
+        help="Command to execute inside the hardened container (e.g. 'python -m pytest -q').",
+    ),
+    image: str = typer.Option(
+        "python:3.13-slim",
+        "--image",
+        "-i",
+        help="Container image to use for isolated execution.",
+    ),
+    memory_mb: int = typer.Option(512, "--memory-mb", min=64, max=16384, help="Memory limit in MB."),
+    cpus: float = typer.Option(1.0, "--cpus", min=0.1, max=16.0, help="CPU core limit."),
+    pids_limit: int = typer.Option(128, "--pids-limit", min=16, max=4096, help="Max process count."),
+    timeout: int = typer.Option(60, "--timeout", min=1, max=3600, help="Wall-clock timeout in seconds."),
+    network: NetworkPolicy = typer.Option(
+        NetworkPolicy.NONE,
+        "--network",
+        help="Network policy: none (air-gapped), isolated_internal, or controlled_bridge.",
+    ),
+    artifacts_dir: Path = typer.Option(
+        Path(".ontrack-artifacts"),
+        "--artifacts-dir",
+        help="Directory where logs and /artifacts files will be stored.",
+    ),
+) -> None:
+    """Execute a command against a project inside a hardened Docker container with artifact collection."""
+    parsed_cmd = shlex.split(cmd)
+    if not parsed_cmd:
+        raise typer.BadParameter("Command cannot be empty.")
+
+    backend = DockerSandboxBackend()
+    store = ArtifactStore(artifacts_dir)
+    with open_project_source(target) as workspace:
+        spec = SandboxSpec(
+            step_id="manual_sandbox_run",
+            image=image,
+            command=parsed_cmd,
+            workspace_path=workspace.root_path,
+            timeout_seconds=timeout,
+            network_policy=network,
+            limits=ResourceLimits(
+                memory_mb=memory_mb,
+                cpus=cpus,
+                pids_limit=pids_limit,
+            ),
+        )
+        result = backend.run(spec, artifact_store=store)
+    render_sandbox_result(result, console)
+
+
+@test_app.command("suite")
+def test_suite_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    coverage: bool = typer.Option(True, "--coverage/--no-coverage", help="Measure line code coverage."),
+    flakiness_runs: int = typer.Option(1, "--flakiness-runs", "-r", min=1, max=10, help="Runs for flaky test detection."),
+    save_baseline: Optional[Path] = typer.Option(
+        None, "--save-baseline", "-o", help="Save TestSuiteRun JSON snapshot as a regression baseline."
+    ),
+) -> None:
+    """Execute unit/integration/e2e test suites with coverage measurement and flakiness detection."""
+    runner = FunctionalTestRunner()
+    with open_project_source(target) as workspace:
+        suite = runner.run_suite(
+            workspace.root_path,
+            measure_coverage=coverage,
+            flakiness_runs=flakiness_runs,
+        )
+    render_test_suite_run(suite, console)
+    if save_baseline is not None:
+        save_baseline.parent.mkdir(parents=True, exist_ok=True)
+        save_baseline.write_text(suite.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[green]Saved baseline test snapshot to {save_baseline}[/green]")
+
+
+@test_app.command("regression")
+def test_regression_cmd(
+    baseline_json: Path = typer.Argument(..., help="Path to previously saved TestSuiteRun baseline JSON."),
+    target: str = typer.Argument(..., help="Path to local project to test against the baseline."),
+    coverage: bool = typer.Option(True, "--coverage/--no-coverage", help="Measure coverage delta."),
+) -> None:
+    """Run the project test suite and compute behavioral & coverage regressions against a baseline."""
+    baseline = TestSuiteRun.model_validate(
+        json.loads(baseline_json.read_text(encoding="utf-8"))
+    )
+    runner = FunctionalTestRunner()
+    with open_project_source(target) as workspace:
+        current = runner.run_suite(workspace.root_path, measure_coverage=coverage)
+    diff = compare_regression(baseline, current)
+    render_test_suite_run(current, console)
+    render_regression_diff(diff, console)
+
+
+@test_app.command("api")
+def test_api_cmd(
+    target: str = typer.Argument(..., help="Path to local project directory."),
+    api_url: Optional[str] = typer.Option(
+        None, "--api-url", help="Live API base URL (e.g. http://localhost:8000)."
+    ),
+    asgi_app: Optional[str] = typer.Option(
+        None, "--asgi-app", help="ASGI module:attr target (e.g. app.main:app)."
+    ),
+) -> None:
+    """Discover OpenAPI endpoints and run generated contract, boundary, and authz tests."""
+    engine = ApiTestingEngine()
+    if api_url:
+        summary = engine.test_live_url(api_url)
+    else:
+        with open_project_source(target) as workspace:
+            summary = engine.test_project_asgi(workspace.root_path, asgi_target=asgi_app)
+    render_api_audit(summary, console)
+
+
+@test_app.command("frontend")
+def test_frontend_cmd(
+    target: str = typer.Argument(..., help="Path to local frontend project directory."),
+    url: Optional[str] = typer.Option(
+        None, "--url", help="Optional live frontend URL for Playwright multi-viewport E2E checks."
+    ),
+) -> None:
+    """Run static form validation & accessibility checks plus optional Playwright browser E2E checks."""
+    engine = FrontendTestingEngine()
+    with open_project_source(target) as workspace:
+        summary = engine.audit_frontend(workspace.root_path, target_url=url)
+    render_frontend_audit(summary, console)
+
+
+if __name__ == "__main__":
+    app()
