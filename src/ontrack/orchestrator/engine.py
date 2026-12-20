@@ -45,6 +45,7 @@ class AuditOrchestrator:
         enable_functional: bool = False,
         enable_security: bool = False,
         enable_arch_db: bool = False,
+        enable_performance: bool = False,
         sandbox: SandboxBackend | None = None,
         artifacts_dir: Path | str | None = None,
         api_url: str | None = None,
@@ -94,6 +95,12 @@ class AuditOrchestrator:
                 from ontrack.database.checks import get_phase5_checks
 
                 self._checks.extend(get_phase5_checks())
+            if enable_performance:
+                from ontrack.performance.checks import get_phase6_checks
+
+                self._checks.extend(
+                    get_phase6_checks(api_url=api_url, asgi_app=asgi_app)
+                )
         self._discovery = ProjectDiscoveryEngine()
         self._planner = ExecutionPlanner(self._checks)
 
@@ -321,6 +328,7 @@ def run_audit(
     enable_functional: bool = False,
     enable_security: bool = False,
     enable_arch_db: bool = False,
+    enable_performance: bool = False,
     sandbox: SandboxBackend | None = None,
     artifacts_dir: Path | str | None = None,
     api_url: str | None = None,
@@ -336,6 +344,7 @@ def run_audit(
         enable_functional=enable_functional,
         enable_security=enable_security,
         enable_arch_db=enable_arch_db,
+        enable_performance=enable_performance,
         sandbox=sandbox,
         artifacts_dir=artifacts_dir,
         api_url=api_url,

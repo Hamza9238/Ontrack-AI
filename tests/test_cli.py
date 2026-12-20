@@ -147,5 +147,25 @@ def test_cli_phase5_arch_and_db_commands(tmp_path: Path) -> None:
     assert "FULL SCAN" in db_res.stdout
 
 
+def test_cli_phase6_perf_commands() -> None:
+    load_res = runner.invoke(
+        app,
+        ["perf", "load", str(BENCHMARK_DIR), "--endpoint", "/health", "--concurrency", "2", "--requests", "6"],
+        env={"COLUMNS": "180"},
+    )
+    assert load_res.exit_code == 0
+    assert "Performance & Scaling Report" in load_res.stdout
+    assert "BASELINE" in load_res.stdout
+
+    cache_res = runner.invoke(
+        app,
+        ["perf", "cache", str(BENCHMARK_DIR)],
+        env={"COLUMNS": "180"},
+    )
+    assert cache_res.exit_code == 0
+    assert "Caching & CDN Report" in cache_res.stdout
+
+
+
 
 

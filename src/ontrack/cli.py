@@ -22,10 +22,14 @@ from ontrack.discovery.scanner import discover_project
 from ontrack.orchestrator.checks.static_baseline import get_default_checks
 from ontrack.orchestrator.engine import run_audit
 from ontrack.orchestrator.planner import ExecutionPlanner
+from ontrack.performance.cache_cdn import CacheCdnAnalyzer
+from ontrack.performance.checks import get_phase6_checks
+from ontrack.performance.load_engine import LoadTestEngine, ScalingConfigAnalyzer
 from ontrack.reporting.console import (
     render_api_audit,
     render_architecture_audit,
     render_auth_audit,
+    render_cache_audit,
     render_dast_report,
     render_database_audit,
     render_design_consistency,
@@ -33,6 +37,7 @@ from ontrack.reporting.console import (
     render_execution_plan,
     render_frontend_audit,
     render_layer_catalog,
+    render_load_test_report,
     render_regression_diff,
     render_sandbox_preflight,
     render_sandbox_result,
@@ -90,11 +95,17 @@ db_app = typer.Typer(
     help="Phase 5 Database & Storage Engine: schema/FK/index inspection, N+1 detection, EXPLAIN query benchmarks, and backup/storage audits.",
     no_args_is_help=True,
 )
+perf_app = typer.Typer(
+    name="perf",
+    help="Phase 6 Performance & Scaling Engine: load/stress/spike/soak benchmarking, caching/CDN isolation, and bottleneck analysis.",
+    no_args_is_help=True,
+)
 app.add_typer(sandbox_app, name="sandbox")
 app.add_typer(test_app, name="test")
 app.add_typer(security_app, name="security")
 app.add_typer(arch_app, name="arch")
 app.add_typer(db_app, name="db")
+app.add_typer(perf_app, name="perf")
 console = Console()
 
 
@@ -149,6 +160,9 @@ def plan_cmd(
     arch_db: bool = typer.Option(
         False, "--arch-db", help="Include Phase 5 architecture, design consistency, and database/EXPLAIN checks."
     ),
+    performance: bool = typer.Option(
+        False, "--performance", help="Include Phase 6 caching/CDN and load/stress/spike/soak scaling checks."
+    ),
 ) -> None:
     """Generate the Central Orchestrator's tailored 14-layer execution plan for a project."""
     discovery = discover_project(target)
@@ -161,6 +175,8 @@ def plan_cmd(
         checks.extend(get_security_checks())
     if arch_db:
         checks.extend(get_phase5_checks())
+    if performance:
+        checks.extend(get_phase6_checks())
     planner = ExecutionPlanner(checks)
     execution_plan = planner.build_plan(discovery.profile)
     render_execution_plan(execution_plan, console)
@@ -188,6 +204,11 @@ def audit_cmd(
         False,
         "--arch-db",
         help="Enable Phase 5 system design, architecture coupling/layering, and database EXPLAIN/backup checks.",
+    ),
+    performance: bool = typer.Option(
+        False,
+        "--performance",
+        help="Enable Phase 6 caching/CDN isolation and load/stress/spike/soak scaling checks.",
     ),
     api_url: Optional[str] = typer.Option(
         None, "--api-url", help="Optional live base URL for API/DAST/Auth testing (e.g. http://localhost:8000)."
@@ -226,6 +247,7 @@ def audit_cmd(
         enable_functional=functional,
         enable_security=security,
         enable_arch_db=arch_db,
+        enable_performance=performance,
         artifacts_dir=artifacts_dir,
         api_url=api_url,
         asgi_app=asgi_app,
@@ -521,6 +543,61 @@ def db_audit_cmd(
             workspace.root_path, run_query_benchmark=benchmark
         )
     render_database_audit(result, console)
+
+
+@perf_app.command("cache")
+def perf_cache_cmd(
+    target: str = typer.Argument(..., help="Path to local project directory."),
+    api_url: Optional[str] = typer.Option(None, "--api-url", help="Live base URL for HTTP cache/CDN probing."),
+    asgi_app: Optional[str] = typer.Option(None, "--asgi-app", help="ASGI module:attr target (e.g. app.main:app)."),
+    public_endpoint: str = typer.Option("/health", "--endpoint", help="Public endpoint to probe for cache/compression."),
+    private_endpoint: Optional[str] = typer.Option(None, "--private-endpoint", help="Authenticated endpoint to test cross-user isolation."),
+    user_a_token: Optional[str] = typer.Option(None, "--user-a-token", help="Bearer token for User A."),
+    user_b_token: Optional[str] = typer.Option(None, "--user-b-token", help="Bearer token for User B."),
+) -> None:
+    """Audit Redis/cache TTL, key user-isolation, invalidation, HTTP caching headers, and compression (Layer 10)."""
+    with open_project_source(target) as workspace:
+        result = CacheCdnAnalyzer().audit_project(
+            workspace.root_path,
+            api_url=api_url,
+            asgi_app=asgi_app,
+            public_endpoint=public_endpoint,
+            private_endpoint=private_endpoint,
+            user_a_token=user_a_token,
+            user_b_token=user_b_token,
+        )
+    render_cache_audit(result, console)
+
+
+@perf_app.command("load")
+def perf_load_cmd(
+    target: str = typer.Argument(..., help="Path to local project directory."),
+    api_url: Optional[str] = typer.Option(None, "--api-url", help="Live base URL for load/stress/spike/soak tests."),
+    asgi_app: Optional[str] = typer.Option(None, "--asgi-app", help="ASGI module:attr target (e.g. app.main:app)."),
+    endpoint: Optional[str] = typer.Option(None, "--endpoint", help="Endpoint path to benchmark (default auto-detected)."),
+    concurrency: int = typer.Option(4, "--concurrency", "-c", min=1, max=64, help="Base concurrency level."),
+    requests: int = typer.Option(20, "--requests", "-n", min=5, max=2000, help="Base request count per stage."),
+) -> None:
+    """Run Baseline, Load, Stress, Spike (+ recovery), and Soak tests plus bottleneck analysis (Layer 14)."""
+    engine = LoadTestEngine()
+    with open_project_source(target) as workspace:
+        config_audit = ScalingConfigAnalyzer().analyze(workspace.root_path)
+        if api_url:
+            report = engine.benchmark_live_url(
+                api_url,
+                endpoint=endpoint or "/health",
+                base_concurrency=concurrency,
+                base_requests=requests,
+            )
+        else:
+            report = engine.benchmark_project_asgi(
+                workspace.root_path,
+                asgi_target=asgi_app,
+                endpoint=endpoint,
+                base_concurrency=concurrency,
+                base_requests=requests,
+            )
+    render_load_test_report(report, config_audit, console)
 
 
 if __name__ == "__main__":

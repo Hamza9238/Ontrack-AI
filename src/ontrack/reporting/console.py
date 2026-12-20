@@ -21,6 +21,11 @@ from ontrack.domain.models import (
     Severity,
     UnifiedAssessmentReport,
 )
+from ontrack.performance.models import (
+    CacheAuditResult,
+    LoadTestReport,
+    ScalingConfigAuditResult,
+)
 from ontrack.sandbox.models import (
     ExecutionStatus,
     SandboxExecutionResult,
@@ -812,4 +817,115 @@ def render_database_audit(result: DatabaseAuditResult, console: Console) -> None
             loc = f"{iss.file_path}:{iss.line}" if iss.file_path and iss.line else (iss.file_path or iss.table_name or "-")
             i_tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, loc)
         console.print(i_tbl)
+
+
+def render_cache_audit(result: CacheAuditResult, console: Console) -> None:
+    """Render Phase 6 Caching & CDN static + runtime isolation report."""
+    header = (
+        f"[bold]Project:[/bold] {result.project_name}\n"
+        f"[bold]Files Scanned:[/bold] {result.files_scanned}\n"
+        f"[bold]Runtime Probes Executed:[/bold] {'yes' if result.runtime_executed else 'no'} ({len(result.probes)} probe(s))\n"
+        f"[bold]Cache / CDN Issues:[/bold] {len(result.issues)}"
+    )
+    if result.skip_reason:
+        header += f"\n[bold yellow]Runtime Note:[/bold yellow] {result.skip_reason}"
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 6 Caching & CDN Report (Layer 10)",
+            border_style="red" if result.issues else "green",
+        )
+    )
+    if result.probes:
+        p_tbl = Table(title="Runtime HTTP Caching & Isolation Probes", show_lines=True)
+        p_tbl.add_column("Probe ID", style="cyan")
+        p_tbl.add_column("Endpoint", style="bold")
+        p_tbl.add_column("Result")
+        p_tbl.add_column("Details")
+        for p in result.probes:
+            st = Text("PASS", style="bold green") if p.passed else Text("FAIL", style="bold red")
+            p_tbl.add_row(p.probe_id, p.endpoint, st, p.detail)
+        console.print(p_tbl)
+
+    if result.issues:
+        i_tbl = Table(title="Caching & CDN Findings", show_lines=True)
+        i_tbl.add_column("Rule", style="cyan")
+        i_tbl.add_column("Severity")
+        i_tbl.add_column("Category", style="magenta")
+        i_tbl.add_column("Title", style="bold")
+        i_tbl.add_column("Location")
+        for iss in result.issues:
+            loc = f"{iss.file_path}:{iss.line}" if iss.file_path and iss.line else (iss.file_path or iss.endpoint or "-")
+            i_tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, loc)
+        console.print(i_tbl)
+
+
+def render_load_test_report(
+    report: LoadTestReport,
+    config_audit: ScalingConfigAuditResult | None,
+    console: Console,
+) -> None:
+    """Render Phase 6 Load, Stress, Spike & Soak Benchmark + Scaling Bottlenecks."""
+    rec_str = (
+        "yes"
+        if report.recovered_after_spike is True
+        else ("NO" if report.recovered_after_spike is False else "n/a")
+    )
+    header = (
+        f"[bold]Target:[/bold] {report.target}{report.endpoint}\n"
+        f"[bold]Runtime Executed:[/bold] {'yes' if report.runtime_executed else 'no'}\n"
+        f"[bold]Post-Spike Recovery:[/bold] {rec_str}\n"
+        f"[bold]Runtime Bottlenecks:[/bold] {len(report.bottlenecks)}\n"
+        f"[bold]Optional External Load Tools:[/bold] available={', '.join(report.external_tools_available) or 'none'} | "
+        f"not installed={', '.join(report.external_tools_unavailable) or 'none'}"
+    )
+    if report.skip_reason:
+        header += f"\n[bold yellow]Skip Reason:[/bold yellow] {report.skip_reason}"
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 6 Performance & Scaling Report (Layer 14)",
+            border_style="red" if report.bottlenecks else "green",
+        )
+    )
+    if report.stages:
+        s_tbl = Table(title="Workload Stage Telemetry (Baseline / Load / Stress / Spike / Soak)", show_lines=True)
+        s_tbl.add_column("Profile", style="bold cyan")
+        s_tbl.add_column("Conc", justify="right")
+        s_tbl.add_column("Reqs", justify="right")
+        s_tbl.add_column("RPS", justify="right")
+        s_tbl.add_column("p50 (ms)", justify="right")
+        s_tbl.add_column("p95 (ms)", justify="right")
+        s_tbl.add_column("p99 (ms)", justify="right")
+        s_tbl.add_column("Err %", justify="right")
+        s_tbl.add_column("Mem Delta (KB)", justify="right")
+        for st in report.stages:
+            s_tbl.add_row(
+                st.profile.value.upper(),
+                str(st.concurrency),
+                str(st.total_requests),
+                f"{st.requests_per_second:.1f}",
+                f"{st.latency_p50_ms:.2f}",
+                f"{st.latency_p95_ms:.2f}",
+                f"{st.latency_p99_ms:.2f}",
+                f"{st.error_rate_pct:.1f}%",
+                f"{st.telemetry.memory_delta_kb:+.1f}",
+            )
+        console.print(s_tbl)
+
+    all_bottlenecks = list(report.bottlenecks)
+    if config_audit is not None:
+        all_bottlenecks.extend(config_audit.bottlenecks)
+
+    if all_bottlenecks:
+        b_tbl = Table(title="Identified Scaling Bottlenecks", show_lines=True)
+        b_tbl.add_column("Rule", style="cyan")
+        b_tbl.add_column("Severity")
+        b_tbl.add_column("Category", style="magenta")
+        b_tbl.add_column("Title", style="bold")
+        b_tbl.add_column("Location")
+        for b in all_bottlenecks:
+            loc = f"{b.file_path}:{b.line}" if b.file_path and b.line else (b.file_path or report.endpoint)
+            b_tbl.add_row(b.rule_id, b.severity.upper(), b.category, b.title, loc)
+        console.print(b_tbl)
 
