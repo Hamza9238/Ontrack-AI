@@ -7,6 +7,11 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from ontrack.architecture.models import (
+    ArchitectureAuditResult,
+    DesignConsistencyResult,
+)
+from ontrack.database.models import DatabaseAuditResult
 from ontrack.domain.discovery import ProjectStructureReport
 from ontrack.domain.layers import AGENT_REGISTRY, LAYER_CATALOG
 from ontrack.domain.models import (
@@ -680,4 +685,131 @@ def render_auth_audit(result: AuthAuditResult, console: Console) -> None:
                 s.title,
             )
         console.print(tbl)
+
+
+def render_architecture_audit(result: ArchitectureAuditResult, console: Console) -> None:
+    """Render Phase 5 System Architecture dependency graph & coupling metrics report."""
+    header = (
+        f"[bold]Project:[/bold] {result.project_name}\n"
+        f"[bold]Detected Style:[/bold] {result.detected_style}\n"
+        f"[bold]Dependency Graph:[/bold] {result.module_count} module(s) | {result.edge_count} internal edge(s) | "
+        f"{len(result.cycles)} cycle(s)\n"
+        f"[bold]Architecture Issues:[/bold] {len(result.issues)}"
+    )
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 5 System Architecture Report (Layer 2)",
+            border_style="red" if result.issues else "green",
+        )
+    )
+    if result.modules:
+        m_tbl = Table(title="Module Coupling & Complexity Metrics (Top 20)")
+        m_tbl.add_column("Module", style="bold cyan")
+        m_tbl.add_column("Role", style="magenta")
+        m_tbl.add_column("Ca (In)", justify="right")
+        m_tbl.add_column("Ce (Out)", justify="right")
+        m_tbl.add_column("Instability", justify="right")
+        m_tbl.add_column("Lines", justify="right")
+        for m in sorted(result.modules, key=lambda x: (-x.efferent_coupling, -x.line_count))[:20]:
+            m_tbl.add_row(
+                m.module,
+                m.role,
+                str(m.afferent_coupling),
+                str(m.efferent_coupling),
+                f"{m.instability:.2f}",
+                str(m.line_count),
+            )
+        console.print(m_tbl)
+
+    if result.issues:
+        i_tbl = Table(title="Architecture Findings", show_lines=True)
+        i_tbl.add_column("Rule", style="cyan")
+        i_tbl.add_column("Severity")
+        i_tbl.add_column("Category", style="magenta")
+        i_tbl.add_column("Title", style="bold")
+        i_tbl.add_column("Location")
+        for iss in result.issues:
+            i_tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, iss.file_path or "-")
+        console.print(i_tbl)
+
+
+def render_design_consistency(result: DesignConsistencyResult, console: Console) -> None:
+    """Render Phase 5 System Design Requirements Consistency Report."""
+    header = (
+        f"[bold]Project:[/bold] {result.project_name}\n"
+        f"[bold]Docs Analyzed:[/bold] {len(result.docs_analyzed)}\n"
+        f"[bold]Stated Requirements Checked:[/bold] {len(result.requirements_checked)}\n"
+        f"[bold]Missing Workflows:[/bold] {len(result.missing_workflows)}"
+    )
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 5 System Design Consistency Report (Layer 1)",
+            border_style="red" if result.missing_workflows else "cyan",
+        )
+    )
+    if result.requirements_checked:
+        tbl = Table(title="Requirements Traceability", show_lines=True)
+        tbl.add_column("ID", style="cyan")
+        tbl.add_column("Capability", style="bold")
+        tbl.add_column("Documented In")
+        tbl.add_column("Status")
+        tbl.add_column("Code Evidence")
+        for r in result.requirements_checked:
+            st = Text("IMPLEMENTED", style="bold green") if r.implemented else Text("MISSING", style="bold red")
+            tbl.add_row(
+                r.requirement_id,
+                r.capability,
+                ", ".join(r.documented_in),
+                st,
+                ", ".join(r.implementation_evidence[:3]) or "-",
+            )
+        console.print(tbl)
+
+
+def render_database_audit(result: DatabaseAuditResult, console: Console) -> None:
+    """Render Phase 5 Database Schema, EXPLAIN Query Benchmark & Backup/Storage Report."""
+    header = (
+        f"[bold]Project:[/bold] {result.project_name}\n"
+        f"[bold]Tables Discovered:[/bold] {len(result.tables)} | "
+        f"[bold]Migrations:[/bold] {len(result.migration_files)} | "
+        f"[bold]Backup Artifacts:[/bold] {len(result.backup_artifacts)}\n"
+        f"[bold]EXPLAIN Plans Tested:[/bold] {len(result.explain_results)}\n"
+        f"[bold]Database Issues:[/bold] {len(result.issues)}"
+    )
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 5 Database & Storage Report (Layer 5)",
+            border_style="red" if result.issues else "green",
+        )
+    )
+    if result.explain_results:
+        q_tbl = Table(title="Query Performance & EXPLAIN QUERY PLAN", show_lines=True)
+        q_tbl.add_column("Table.Column", style="bold cyan")
+        q_tbl.add_column("Plan")
+        q_tbl.add_column("Index?")
+        q_tbl.add_column("Avg Latency", justify="right")
+        for qr in result.explain_results:
+            idx_txt = Text("INDEX", style="bold green") if qr.uses_index else Text("FULL SCAN", style="bold red")
+            q_tbl.add_row(
+                f"{qr.table_name}.{qr.column_name}",
+                qr.plan_text,
+                idx_txt,
+                f"{qr.execution_ms:.3f} ms",
+            )
+        console.print(q_tbl)
+
+    if result.issues:
+        i_tbl = Table(title="Database & Storage Findings", show_lines=True)
+        i_tbl.add_column("Rule", style="cyan")
+        i_tbl.add_column("Severity")
+        i_tbl.add_column("Category", style="magenta")
+        i_tbl.add_column("Title", style="bold")
+        i_tbl.add_column("Location")
+        for iss in result.issues:
+            loc = f"{iss.file_path}:{iss.line}" if iss.file_path and iss.line else (iss.file_path or iss.table_name or "-")
+            i_tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, loc)
+        console.print(i_tbl)
 

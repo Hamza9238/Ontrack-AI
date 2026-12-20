@@ -2,8 +2,11 @@
 
 from ontrack.reporting.console import (
     render_api_audit,
+    render_architecture_audit,
     render_auth_audit,
     render_dast_report,
+    render_database_audit,
+    render_design_consistency,
     render_discovery_report,
     render_execution_plan,
     render_frontend_audit,
@@ -21,8 +24,11 @@ __all__ = [
     "export_report_json",
     "export_report_markdown",
     "render_api_audit",
+    "render_architecture_audit",
     "render_auth_audit",
     "render_dast_report",
+    "render_database_audit",
+    "render_design_consistency",
     "render_discovery_report",
     "render_execution_plan",
     "render_frontend_audit",

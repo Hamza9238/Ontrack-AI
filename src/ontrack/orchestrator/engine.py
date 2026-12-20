@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 import uuid
 
+from typing import TYPE_CHECKING
+
 from ontrack.discovery.ingest import open_project_source
 from ontrack.discovery.scanner import ProjectDiscoveryEngine
 from ontrack.domain.layers import LAYER_BY_ID, EngineeringLayer
@@ -22,11 +24,10 @@ from ontrack.orchestrator.checks.base import CheckContext, LayerCheck
 from ontrack.orchestrator.checks.static_baseline import get_default_checks
 from ontrack.orchestrator.planner import ExecutionPlanner
 from ontrack.sandbox.artifacts import ArtifactStore
-from ontrack.sandbox.checks import get_sandbox_checks
 from ontrack.sandbox.docker_runner import DockerSandboxBackend, SandboxBackend
-from ontrack.security.auth_engine import AuthTestPolicy
-from ontrack.security.checks import get_security_checks
-from ontrack.testing.checks import get_functional_checks
+
+if TYPE_CHECKING:
+    from ontrack.security.auth_engine import AuthTestPolicy
 
 FAILING_SEVERITIES: frozenset[Severity] = frozenset(
     {Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM}
@@ -43,6 +44,7 @@ class AuditOrchestrator:
         enable_sandbox: bool = False,
         enable_functional: bool = False,
         enable_security: bool = False,
+        enable_arch_db: bool = False,
         sandbox: SandboxBackend | None = None,
         artifacts_dir: Path | str | None = None,
         api_url: str | None = None,
@@ -63,8 +65,12 @@ class AuditOrchestrator:
         else:
             self._checks = list(get_default_checks())
             if self._sandbox is not None:
+                from ontrack.sandbox.checks import get_sandbox_checks
+
                 self._checks.extend(get_sandbox_checks())
             if enable_functional:
+                from ontrack.testing.checks import get_functional_checks
+
                 self._checks.extend(
                     get_functional_checks(
                         api_url=api_url,
@@ -75,6 +81,8 @@ class AuditOrchestrator:
                     )
                 )
             if enable_security:
+                from ontrack.security.checks import get_security_checks
+
                 self._checks.extend(
                     get_security_checks(
                         api_url=api_url,
@@ -82,6 +90,10 @@ class AuditOrchestrator:
                         auth_policy=auth_policy,
                     )
                 )
+            if enable_arch_db:
+                from ontrack.database.checks import get_phase5_checks
+
+                self._checks.extend(get_phase5_checks())
         self._discovery = ProjectDiscoveryEngine()
         self._planner = ExecutionPlanner(self._checks)
 
@@ -308,6 +320,7 @@ def run_audit(
     enable_sandbox: bool = False,
     enable_functional: bool = False,
     enable_security: bool = False,
+    enable_arch_db: bool = False,
     sandbox: SandboxBackend | None = None,
     artifacts_dir: Path | str | None = None,
     api_url: str | None = None,
@@ -322,6 +335,7 @@ def run_audit(
         enable_sandbox=enable_sandbox,
         enable_functional=enable_functional,
         enable_security=enable_security,
+        enable_arch_db=enable_arch_db,
         sandbox=sandbox,
         artifacts_dir=artifacts_dir,
         api_url=api_url,

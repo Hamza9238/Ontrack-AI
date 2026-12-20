@@ -11,18 +11,16 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
 3. **No Single Numerical Release Score**: Production readiness (`READY`, `CONDITIONAL`, `NEEDS_VERIFICATION`, `BLOCKED`) is determined by structured release gates and blockers — a fast frontend never masks a critical authentication vulnerability.
 4. **Self-Testing Benchmark Harness**: Built-in deliberately flawed sample applications (`benchmarks/vulnerable_shop/`) measure recall, precision, severity accuracy, and determinism across repeated runs.
 
-## Current Status — Phases 1–4 Implemented
+## Current Status — Phases 1–5 Implemented
 
 - **Phase 1 — Discovery & 14-Layer Foundation** (`src/ontrack/domain/`, `discovery/`, `orchestrator/`): 14 engineering layers, 13 specialized agent roles, multi-source ingestion (local, `.zip`, Git), language/framework/dependency discovery, baseline static checks, and self-testing benchmark (`benchmarks/vulnerable_shop/`).
 - **Phase 2 — Secure Execution Engine** (`src/ontrack/sandbox/`): Hardened Docker sandbox (`--cap-drop=ALL`, `--read-only`, `--network=none` / `--internal` bridge, CPU/memory/PID limits, forced timeout kill, SHA-256 `ArtifactStore`).
 - **Phase 3 — Functional Testing** (`src/ontrack/testing/`): Unit/integration/e2e pytest runner with JUnit XML, Cobertura + stdlib coverage, flakiness detection, baseline regression diffing, OpenAPI/ASGI/HTTPX API testing, and Frontend static + Playwright E2E auditing.
-- **Phase 4 — Security & Authentication** (`src/ontrack/security/`):
-  - **Deep AST SAST & XSS Scanner** (`SastScanner`): SQLi, command injection, unsafe deserialization (`pickle`/`yaml.load`), `verify=False`, `DEBUG=True`, weak hashes, DOM XSS + optional Bandit/Semgrep adapters.
-  - **Entropy Secret Scanner** (`SecretScanner`): provider patterns (AWS, Stripe, GitHub, Slack, OpenAI, PEM keys, DB URLs) + Shannon entropy detection with automatic redaction + optional Gitleaks adapter.
-  - **Dependency CVE Auditor** (`DependencyAuditor`): offline advisory checks across Python/Node + optional `pip-audit` / `trivy` adapters.
-  - **Container & IaC Config Auditor** (`ContainerConfigAuditor`): committed `.env`, Docker Compose (`privileged`, `host` network, `docker.sock`), Kubernetes securityContext/limits, and Terraform (public S3 ACL, `0.0.0.0/0` sensitive ports, disabled encryption).
-  - **DAST Scanner** (`DastScanner`): security headers, malicious CORS reflection, reflected XSS, SQLi error leakage, path traversal, and cookie flags over ASGI or live HTTPX.
-  - **Auth / JWT / RBAC / IDOR Test Engine** (`AuthSecurityEngine`): forged `alg: none` JWT, tampered signature, expired JWT, invalid/valid login, RBAC privilege escalation, and Object-Level Authorization (IDOR/BOLA) tests.
+- **Phase 4 — Security & Authentication** (`src/ontrack/security/`): AST SAST, Shannon-entropy secret scanner, offline CVE + pip-audit/trivy dependency auditor, Container/K8s/Terraform/.env config auditor, DAST scanner, and JWT/RBAC/IDOR dynamic test engine.
+- **Phase 5 — Database & Architecture** (`src/ontrack/architecture/`, `src/ontrack/database/`):
+  - **System Design Consistency** (`DesignConsistencyAnalyzer`): traces stated requirements in docs (`README`, `docs/`) against codebase implementation evidence and generates Mermaid data-flow diagrams.
+  - **Deep Architecture Analysis** (`ArchitectureAnalyzer`): NetworkX dependency graph, $C_a$/$C_e$/Instability coupling metrics, god-module detection, API-to-DB & Domain-to-API layering violation checks, and Mermaid `flowchart LR` export.
+  - **Database Schema, Query EXPLAIN & Backup/Storage** (`DatabaseAnalyzer`): SQLAlchemy AST & SQL DDL parser, missing PK/FK/index detection, AST N+1 loop detector, `pool_pre_ping` & Alembic `downgrade()` checks, isolated SQLite `EXPLAIN QUERY PLAN` latency benchmark, and backup/restore roundtrip verification.
 
 ## Quickstart
 
@@ -32,7 +30,7 @@ $env:PYTHONPATH = "src"
 # Phase 1: Discovery & 14-layer planning
 python -m ontrack.cli layers
 python -m ontrack.cli discover benchmarks/vulnerable_shop
-python -m ontrack.cli plan benchmarks/vulnerable_shop --sandbox --functional --security
+python -m ontrack.cli plan benchmarks/vulnerable_shop --sandbox --functional --security --arch-db
 
 # Phase 2: Docker sandbox preflight & isolated execution
 python -m ontrack.cli sandbox check
@@ -49,8 +47,13 @@ python -m ontrack.cli security scan benchmarks/vulnerable_shop
 python -m ontrack.cli security dast benchmarks/vulnerable_shop
 python -m ontrack.cli security auth benchmarks/vulnerable_shop
 
-# Unified 14-layer audit (enable --functional, --security, and/or --sandbox)
-python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
+# Phase 5: Architecture, Design Consistency & Database EXPLAIN/Backup Audits
+python -m ontrack.cli arch analyze benchmarks/vulnerable_shop --mermaid-out .ontrack-reports/arch.mmd
+python -m ontrack.cli arch design benchmarks/vulnerable_shop
+python -m ontrack.cli db audit benchmarks/vulnerable_shop
+
+# Unified 14-layer audit (combine --functional, --security, --arch-db, --sandbox)
+python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --arch-db --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
 
 # Self-evaluation benchmark & test suite
 python -m ontrack.cli benchmark benchmarks/vulnerable_shop
@@ -63,7 +66,7 @@ pytest
 - [x] **Phase 2** — Secure Docker execution sandbox (resource limits, timeouts, controlled networking, artifact collection)
 - [x] **Phase 3** — Functional testing (unit/integration/coverage, flakiness & regression diffing, OpenAPI/ASGI/HTTPX API testing, Frontend static & Playwright E2E)
 - [x] **Phase 4** — Security & Auth (AST SAST, entropy secrets, dependency CVEs, Container/K8s/Terraform config audits, DAST, JWT/RBAC/IDOR testing)
-- [ ] **Phase 5** — Database & Architecture (EXPLAIN ANALYZE, schema/index inspection, design consistency)
+- [x] **Phase 5** — Database & Architecture (ORM/SQL schema & index audits, N+1 detection, SQLite EXPLAIN benchmarks, backup/restore simulation, Ca/Ce coupling & Mermaid graphs, design consistency)
 - [ ] **Phase 6** — Performance & Scaling (k6/Locust load/stress/spike/soak, Redis/CDN isolation)
 - [ ] **Phase 7** — Infrastructure & DevOps (Checkov, Terraform/K8s audits, deployment & rollback simulation)
 - [ ] **Phase 8** — Observability (structured logging runtime checks, Prometheus/Alertmanager simulation, OpenTelemetry)

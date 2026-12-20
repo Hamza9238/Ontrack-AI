@@ -121,4 +121,31 @@ def test_cli_phase4_security_commands() -> None:
     assert "AUTH-003" in auth_res.stdout
 
 
+def test_cli_phase5_arch_and_db_commands(tmp_path: Path) -> None:
+    mmd_file = tmp_path / "arch.mmd"
+    arch_res = runner.invoke(
+        app,
+        ["arch", "analyze", str(BENCHMARK_DIR), "--mermaid-out", str(mmd_file)],
+        env={"COLUMNS": "180"},
+    )
+    assert arch_res.exit_code == 0
+    assert "ARCH-004" in arch_res.stdout
+    assert mmd_file.exists()
+    assert "flowchart LR" in mmd_file.read_text(encoding="utf-8")
+
+    design_res = runner.invoke(
+        app, ["arch", "design", str(BENCHMARK_DIR)], env={"COLUMNS": "180"}
+    )
+    assert design_res.exit_code == 0
+    assert "System Design Consistency Report" in design_res.stdout
+
+    db_res = runner.invoke(
+        app, ["db", "audit", str(BENCHMARK_DIR)], env={"COLUMNS": "180"}
+    )
+    assert db_res.exit_code == 0
+    assert "DB-003" in db_res.stdout
+    assert "FULL SCAN" in db_res.stdout
+
+
+
 

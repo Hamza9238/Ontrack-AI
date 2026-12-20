@@ -12,7 +12,11 @@ from rich.table import Table
 import typer
 
 from ontrack import __version__
+from ontrack.architecture.analyzer import ArchitectureAnalyzer
+from ontrack.architecture.design import DesignConsistencyAnalyzer
 from ontrack.benchmark import evaluate_benchmark
+from ontrack.database.analyzer import DatabaseAnalyzer
+from ontrack.database.checks import get_phase5_checks
 from ontrack.discovery.ingest import open_project_source
 from ontrack.discovery.scanner import discover_project
 from ontrack.orchestrator.checks.static_baseline import get_default_checks
@@ -20,8 +24,11 @@ from ontrack.orchestrator.engine import run_audit
 from ontrack.orchestrator.planner import ExecutionPlanner
 from ontrack.reporting.console import (
     render_api_audit,
+    render_architecture_audit,
     render_auth_audit,
     render_dast_report,
+    render_database_audit,
+    render_design_consistency,
     render_discovery_report,
     render_execution_plan,
     render_frontend_audit,
@@ -73,9 +80,21 @@ security_app = typer.Typer(
     help="Phase 4 Security & Authentication Engine: SAST, secrets, dependency CVEs, IaC/container audits, DAST, and Auth/RBAC/IDOR.",
     no_args_is_help=True,
 )
+arch_app = typer.Typer(
+    name="arch",
+    help="Phase 5 System Design & Architecture Engine: dependency graphs, coupling, layering, Mermaid diagrams, and design consistency.",
+    no_args_is_help=True,
+)
+db_app = typer.Typer(
+    name="db",
+    help="Phase 5 Database & Storage Engine: schema/FK/index inspection, N+1 detection, EXPLAIN query benchmarks, and backup/storage audits.",
+    no_args_is_help=True,
+)
 app.add_typer(sandbox_app, name="sandbox")
 app.add_typer(test_app, name="test")
 app.add_typer(security_app, name="security")
+app.add_typer(arch_app, name="arch")
+app.add_typer(db_app, name="db")
 console = Console()
 
 
@@ -127,6 +146,9 @@ def plan_cmd(
     security: bool = typer.Option(
         False, "--security", help="Include Phase 4 security & auth checks (SAST, CVEs, IaC, DAST, AuthZ)."
     ),
+    arch_db: bool = typer.Option(
+        False, "--arch-db", help="Include Phase 5 architecture, design consistency, and database/EXPLAIN checks."
+    ),
 ) -> None:
     """Generate the Central Orchestrator's tailored 14-layer execution plan for a project."""
     discovery = discover_project(target)
@@ -137,6 +159,8 @@ def plan_cmd(
         checks.extend(get_functional_checks())
     if security:
         checks.extend(get_security_checks())
+    if arch_db:
+        checks.extend(get_phase5_checks())
     planner = ExecutionPlanner(checks)
     execution_plan = planner.build_plan(discovery.profile)
     render_execution_plan(execution_plan, console)
@@ -159,6 +183,11 @@ def audit_cmd(
         False,
         "--security",
         help="Enable Phase 4 security & auth checks (deep SAST, secrets, CVEs, IaC config, DAST, Auth/RBAC/IDOR).",
+    ),
+    arch_db: bool = typer.Option(
+        False,
+        "--arch-db",
+        help="Enable Phase 5 system design, architecture coupling/layering, and database EXPLAIN/backup checks.",
     ),
     api_url: Optional[str] = typer.Option(
         None, "--api-url", help="Optional live base URL for API/DAST/Auth testing (e.g. http://localhost:8000)."
@@ -196,6 +225,7 @@ def audit_cmd(
         enable_sandbox=sandbox,
         enable_functional=functional,
         enable_security=security,
+        enable_arch_db=arch_db,
         artifacts_dir=artifacts_dir,
         api_url=api_url,
         asgi_app=asgi_app,
@@ -442,6 +472,55 @@ def security_auth_cmd(
                 workspace.root_path, asgi_target=asgi_app, policy=loaded_policy
             )
     render_auth_audit(result, console)
+
+
+@arch_app.command("analyze")
+def arch_analyze_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    mermaid_out: Optional[Path] = typer.Option(
+        None, "--mermaid-out", "-m", help="Optional path to save Mermaid dependency graph (.mmd)."
+    ),
+) -> None:
+    """Analyze module dependency graph, Ca/Ce coupling, cycles, and layering violations (Layer 2)."""
+    with open_project_source(target) as workspace:
+        result = ArchitectureAnalyzer().analyze(workspace.root_path)
+    render_architecture_audit(result, console)
+    if mermaid_out is not None and result.mermaid_diagram:
+        mermaid_out.parent.mkdir(parents=True, exist_ok=True)
+        mermaid_out.write_text(result.mermaid_diagram + "\n", encoding="utf-8")
+        console.print(f"[green]Saved Mermaid architecture diagram to {mermaid_out}[/green]")
+
+
+@arch_app.command("design")
+def arch_design_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    mermaid_out: Optional[Path] = typer.Option(
+        None, "--mermaid-out", "-m", help="Optional path to save Mermaid data-flow diagram (.mmd)."
+    ),
+) -> None:
+    """Verify documented system design requirements against implementation evidence (Layer 1)."""
+    with open_project_source(target) as workspace:
+        result = DesignConsistencyAnalyzer().analyze(workspace.root_path)
+    render_design_consistency(result, console)
+    if mermaid_out is not None and result.mermaid_dataflow:
+        mermaid_out.parent.mkdir(parents=True, exist_ok=True)
+        mermaid_out.write_text(result.mermaid_dataflow + "\n", encoding="utf-8")
+        console.print(f"[green]Saved Mermaid data-flow diagram to {mermaid_out}[/green]")
+
+
+@db_app.command("audit")
+def db_audit_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    benchmark: bool = typer.Option(
+        True, "--benchmark/--no-benchmark", help="Run isolated SQLite EXPLAIN QUERY PLAN benchmark."
+    ),
+) -> None:
+    """Inspect ORM/SQL schemas, indexes, N+1 loops, migrations, EXPLAIN query plans, and backups (Layer 5)."""
+    with open_project_source(target) as workspace:
+        result = DatabaseAnalyzer().analyze(
+            workspace.root_path, run_query_benchmark=benchmark
+        )
+    render_database_audit(result, console)
 
 
 if __name__ == "__main__":
