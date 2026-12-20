@@ -2,6 +2,8 @@
 
 from ontrack.reporting.console import (
     render_api_audit,
+    render_auth_audit,
+    render_dast_report,
     render_discovery_report,
     render_execution_plan,
     render_frontend_audit,
@@ -9,6 +11,7 @@ from ontrack.reporting.console import (
     render_regression_diff,
     render_sandbox_preflight,
     render_sandbox_result,
+    render_security_scan,
     render_test_suite_run,
     render_unified_report,
 )
@@ -18,6 +21,8 @@ __all__ = [
     "export_report_json",
     "export_report_markdown",
     "render_api_audit",
+    "render_auth_audit",
+    "render_dast_report",
     "render_discovery_report",
     "render_execution_plan",
     "render_frontend_audit",
@@ -25,6 +30,7 @@ __all__ = [
     "render_regression_diff",
     "render_sandbox_preflight",
     "render_sandbox_result",
+    "render_security_scan",
     "render_test_suite_run",
     "render_unified_report",
 ]

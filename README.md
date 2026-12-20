@@ -11,32 +11,28 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
 3. **No Single Numerical Release Score**: Production readiness (`READY`, `CONDITIONAL`, `NEEDS_VERIFICATION`, `BLOCKED`) is determined by structured release gates and blockers — a fast frontend never masks a critical authentication vulnerability.
 4. **Self-Testing Benchmark Harness**: Built-in deliberately flawed sample applications (`benchmarks/vulnerable_shop/`) measure recall, precision, severity accuracy, and determinism across repeated runs.
 
-## Current Status — Phases 1, 2 & 3 Implemented
+## Current Status — Phases 1–4 Implemented
 
-- **Phase 1 — Discovery & 14-Layer Foundation**:
-  - 14-Layer Domain Model & 13-Agent Registry (`src/ontrack/domain/`)
-  - Project Discovery & Understanding Engine (`src/ontrack/discovery/`): Local directory, `.zip` archive (with zip-slip protection), and Git URL ingestion; language stats; framework/stack detection; dependency parsing (`pyproject.toml`, `requirements*.txt`, `package.json`, `go.mod`, `Cargo.toml`, `Dockerfile`); infrastructure artifact discovery.
-  - Central Orchestrator & Execution Planner (`src/ontrack/orchestrator/`): Tailors the 14-layer plan to each project and runs deterministic Phase 1 baseline checks.
-  - Rich CLI, Report Exporters, and Benchmark Harness (`src/ontrack/cli.py`, `benchmarks/vulnerable_shop/`).
-- **Phase 2 — Secure Execution Engine** (`src/ontrack/sandbox/`):
-  - Hardened Docker Sandbox (`DockerSandboxBackend`), resource limits (`ResourceLimits`), wall-clock timeouts with forced container removal, controlled networking (`none`, `isolated_internal`, `controlled_bridge`), and SHA-256 `ArtifactStore`.
-- **Phase 3 — Functional Testing** (`src/ontrack/testing/`):
-  - **Unit, Integration, Coverage, Flakiness & Regression** (`runner.py`): pytest JUnit XML parsing, test pyramid categorization, Cobertura XML + stdlib `trace` line coverage, repeated-run flakiness detection, and baseline regression diffing (`ontrack test suite`, `ontrack test regression`).
-  - **API Discovery & Contract Testing** (`api_engine.py`): OpenAPI endpoint discovery, automated happy-path / unauthorized-access / invalid-payload / boundary test generation, JSON Schema validation, and in-process ASGI or live HTTPX execution (`ontrack test api`).
-  - **Frontend UI, Validation & E2E** (`frontend_engine.py`): Static HTML/JSX/TSX form validation & accessibility inspection plus Playwright multi-viewport browser E2E checks (`ontrack test frontend`).
-  - Full integration into `ontrack audit --functional`.
+- **Phase 1 — Discovery & 14-Layer Foundation** (`src/ontrack/domain/`, `discovery/`, `orchestrator/`): 14 engineering layers, 13 specialized agent roles, multi-source ingestion (local, `.zip`, Git), language/framework/dependency discovery, baseline static checks, and self-testing benchmark (`benchmarks/vulnerable_shop/`).
+- **Phase 2 — Secure Execution Engine** (`src/ontrack/sandbox/`): Hardened Docker sandbox (`--cap-drop=ALL`, `--read-only`, `--network=none` / `--internal` bridge, CPU/memory/PID limits, forced timeout kill, SHA-256 `ArtifactStore`).
+- **Phase 3 — Functional Testing** (`src/ontrack/testing/`): Unit/integration/e2e pytest runner with JUnit XML, Cobertura + stdlib coverage, flakiness detection, baseline regression diffing, OpenAPI/ASGI/HTTPX API testing, and Frontend static + Playwright E2E auditing.
+- **Phase 4 — Security & Authentication** (`src/ontrack/security/`):
+  - **Deep AST SAST & XSS Scanner** (`SastScanner`): SQLi, command injection, unsafe deserialization (`pickle`/`yaml.load`), `verify=False`, `DEBUG=True`, weak hashes, DOM XSS + optional Bandit/Semgrep adapters.
+  - **Entropy Secret Scanner** (`SecretScanner`): provider patterns (AWS, Stripe, GitHub, Slack, OpenAI, PEM keys, DB URLs) + Shannon entropy detection with automatic redaction + optional Gitleaks adapter.
+  - **Dependency CVE Auditor** (`DependencyAuditor`): offline advisory checks across Python/Node + optional `pip-audit` / `trivy` adapters.
+  - **Container & IaC Config Auditor** (`ContainerConfigAuditor`): committed `.env`, Docker Compose (`privileged`, `host` network, `docker.sock`), Kubernetes securityContext/limits, and Terraform (public S3 ACL, `0.0.0.0/0` sensitive ports, disabled encryption).
+  - **DAST Scanner** (`DastScanner`): security headers, malicious CORS reflection, reflected XSS, SQLi error leakage, path traversal, and cookie flags over ASGI or live HTTPX.
+  - **Auth / JWT / RBAC / IDOR Test Engine** (`AuthSecurityEngine`): forged `alg: none` JWT, tampered signature, expired JWT, invalid/valid login, RBAC privilege escalation, and Object-Level Authorization (IDOR/BOLA) tests.
 
 ## Quickstart
 
 ```powershell
 $env:PYTHONPATH = "src"
 
-# View all 14 engineering layers and assigned agents
-python -m ontrack.cli layers
-
 # Phase 1: Discovery & 14-layer planning
+python -m ontrack.cli layers
 python -m ontrack.cli discover benchmarks/vulnerable_shop
-python -m ontrack.cli plan benchmarks/vulnerable_shop --sandbox --functional
+python -m ontrack.cli plan benchmarks/vulnerable_shop --sandbox --functional --security
 
 # Phase 2: Docker sandbox preflight & isolated execution
 python -m ontrack.cli sandbox check
@@ -48,8 +44,13 @@ python -m ontrack.cli test regression .ontrack-reports/baseline.json .
 python -m ontrack.cli test api benchmarks/vulnerable_shop
 python -m ontrack.cli test frontend <frontend_project_path>
 
-# Unified 14-layer audit (enable --functional and/or --sandbox)
-python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
+# Phase 4: Security & Authentication (SAST/secrets/CVEs/IaC, DAST, Auth/RBAC/IDOR)
+python -m ontrack.cli security scan benchmarks/vulnerable_shop
+python -m ontrack.cli security dast benchmarks/vulnerable_shop
+python -m ontrack.cli security auth benchmarks/vulnerable_shop
+
+# Unified 14-layer audit (enable --functional, --security, and/or --sandbox)
+python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
 
 # Self-evaluation benchmark & test suite
 python -m ontrack.cli benchmark benchmarks/vulnerable_shop
@@ -61,7 +62,7 @@ pytest
 - [x] **Phase 1** — Project discovery, 14-layer domain model, central orchestrator, baseline static checks, benchmark harness, CLI
 - [x] **Phase 2** — Secure Docker execution sandbox (resource limits, timeouts, controlled networking, artifact collection)
 - [x] **Phase 3** — Functional testing (unit/integration/coverage, flakiness & regression diffing, OpenAPI/ASGI/HTTPX API testing, Frontend static & Playwright E2E)
-- [ ] **Phase 4** — Security & Auth (Semgrep, Bandit, Gitleaks, Trivy, OWASP ZAP, dynamic authz tests)
+- [x] **Phase 4** — Security & Auth (AST SAST, entropy secrets, dependency CVEs, Container/K8s/Terraform config audits, DAST, JWT/RBAC/IDOR testing)
 - [ ] **Phase 5** — Database & Architecture (EXPLAIN ANALYZE, schema/index inspection, design consistency)
 - [ ] **Phase 6** — Performance & Scaling (k6/Locust load/stress/spike/soak, Redis/CDN isolation)
 - [ ] **Phase 7** — Infrastructure & DevOps (Checkov, Terraform/K8s audits, deployment & rollback simulation)

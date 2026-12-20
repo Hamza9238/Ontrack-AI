@@ -21,6 +21,14 @@ from ontrack.sandbox.models import (
     SandboxExecutionResult,
     SandboxPreflightResult,
 )
+from ontrack.security.models import (
+    AuthAuditResult,
+    ConfigAuditResult,
+    DastScanResult,
+    DependencyAuditResult,
+    SastScanResult,
+    SecretScanResult,
+)
 from ontrack.testing.models import (
     ApiAuditSummary,
     FrontendAuditSummary,
@@ -542,5 +550,134 @@ def render_frontend_audit(summary: FrontendAuditSummary, console: Console) -> No
         for iss in summary.issues:
             loc = f"{iss.file_or_url}:{iss.line}" if iss.line else iss.file_or_url
             tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, loc)
+        console.print(tbl)
+
+
+def render_security_scan(
+    *,
+    project_name: str,
+    sast: SastScanResult,
+    secrets: SecretScanResult,
+    deps: DependencyAuditResult,
+    config: ConfigAuditResult,
+    console: Console,
+) -> None:
+    """Render Phase 4 SAST, Secret, Dependency CVE, and Container/IaC Config Audit report."""
+    total_issues = len(sast.issues) + len(secrets.hits) + len(deps.vulnerabilities) + len(config.issues)
+    used = sorted(set(sast.external_tools_used + secrets.external_tools_used + deps.external_tools_used + config.external_tools_used))
+    unavail = sorted(set(sast.external_tools_unavailable + secrets.external_tools_unavailable + deps.external_tools_unavailable + config.external_tools_unavailable))
+    header = (
+        f"[bold]Project:[/bold] {project_name}\n"
+        f"[bold]SAST:[/bold] {len(sast.issues)} issue(s) across {sast.files_scanned} file(s)\n"
+        f"[bold]Secrets:[/bold] {len(secrets.hits)} hit(s) across {secrets.files_scanned} file(s)\n"
+        f"[bold]Dependency CVEs:[/bold] {len(deps.vulnerabilities)} vuln(s) across {deps.dependencies_checked} dep(s)\n"
+        f"[bold]Container / IaC Config:[/bold] {len(config.issues)} issue(s) across {config.files_audited} file(s)\n"
+        f"[bold]External Scanners Active:[/bold] {', '.join(used) or 'built-in engines only'}\n"
+        f"[bold]Optional Scanners Not Installed:[/bold] {', '.join(unavail) or 'none'}"
+    )
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 4 Static Security, Secrets, CVE & Config Audit",
+            border_style="red" if total_issues else "green",
+        )
+    )
+
+    if total_issues > 0:
+        tbl = Table(title=f"Security Findings ({total_issues})", show_lines=True)
+        tbl.add_column("Rule / CVE", style="cyan")
+        tbl.add_column("Severity")
+        tbl.add_column("Category", style="magenta")
+        tbl.add_column("Title", style="bold")
+        tbl.add_column("Location")
+        for iss in sast.issues + config.issues:
+            loc = f"{iss.file_path}:{iss.line}" if iss.line else (iss.file_path or "-")
+            tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, loc)
+        for hit in secrets.hits:
+            tbl.add_row(
+                hit.rule_id,
+                hit.severity.upper(),
+                "secret",
+                f"{hit.provider} ({hit.redacted_match})",
+                f"{hit.file_path}:{hit.line}",
+            )
+        for v in deps.vulnerabilities:
+            tbl.add_row(
+                v.advisory_id,
+                v.severity.upper(),
+                "dependency",
+                f"{v.package} {v.declared_version} (fix >= {v.fixed_version})",
+                v.source_file,
+            )
+        console.print(tbl)
+
+
+def render_dast_report(result: DastScanResult, console: Console) -> None:
+    """Render Phase 4 Dynamic Application Security Testing (DAST) report."""
+    status = "[bold green]EXECUTED[/bold green]" if result.runtime_executed else "[bold yellow]SKIPPED[/bold yellow]"
+    body = (
+        f"[bold]Target:[/bold] {result.target}\n"
+        f"[bold]Status:[/bold] {status}\n"
+        f"[bold]Probes:[/bold] {len(result.probes)} total | passed={result.passed_count} | failed={result.failed_count}"
+    )
+    if result.skip_reason:
+        body += f"\n[bold yellow]Skip Reason:[/bold yellow] {result.skip_reason}"
+    console.print(
+        Panel(
+            body,
+            title="OnTrack AI - Phase 4 DAST Security Report (Layer 9)",
+            border_style="red" if result.failed_count else "green",
+        )
+    )
+    if result.probes:
+        tbl = Table(title="DAST Security Probes", show_lines=True)
+        tbl.add_column("Probe ID", style="cyan")
+        tbl.add_column("Category", style="magenta")
+        tbl.add_column("Severity")
+        tbl.add_column("Result")
+        tbl.add_column("Title & Details", style="bold")
+        for p in result.probes:
+            res_txt = Text("PASS", style="bold green") if p.passed else Text("FAIL", style="bold red")
+            tbl.add_row(p.probe_id, p.category, p.severity.upper(), res_txt, f"{p.title}\n[dim]{p.detail}[/dim]")
+        console.print(tbl)
+
+
+def render_auth_audit(result: AuthAuditResult, console: Console) -> None:
+    """Render Phase 4 Authentication, JWT, RBAC & IDOR Audit report."""
+    status = "[bold green]EXECUTED[/bold green]" if result.runtime_executed else "[bold yellow]SKIPPED[/bold yellow]"
+    body = (
+        f"[bold]Target:[/bold] {result.target}\n"
+        f"[bold]Status:[/bold] {status} (mode={result.mode})\n"
+        f"[bold]Scenarios:[/bold] {len(result.scenarios)} total | passed={result.passed_count} | failed={result.failed_count}"
+    )
+    if result.skip_reason:
+        body += f"\n[bold yellow]Skip Reason:[/bold yellow] {result.skip_reason}"
+    console.print(
+        Panel(
+            body,
+            title="OnTrack AI - Phase 4 Auth & Authorization Report (Layer 6)",
+            border_style="red" if result.failed_count else "green",
+        )
+    )
+    if result.scenarios:
+        tbl = Table(title="Authentication, JWT, RBAC & IDOR Scenarios", show_lines=True)
+        tbl.add_column("ID", style="dim")
+        tbl.add_column("Rule", style="cyan")
+        tbl.add_column("Category", style="magenta")
+        tbl.add_column("Endpoint", style="bold")
+        tbl.add_column("HTTP", justify="right")
+        tbl.add_column("Result")
+        tbl.add_column("Outcome")
+        for s in result.scenarios:
+            res_txt = Text("PASS", style="bold green") if s.passed else Text("FAIL", style="bold red")
+            tbl.add_row(
+                s.scenario_id,
+                s.rule_id,
+                s.category,
+                f"{s.method} {s.endpoint}",
+                str(s.actual_status_code or "-"),
+                res_txt,
+                s.title,
+            )
         console.print(tbl)
 

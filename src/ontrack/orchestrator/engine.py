@@ -24,6 +24,8 @@ from ontrack.orchestrator.planner import ExecutionPlanner
 from ontrack.sandbox.artifacts import ArtifactStore
 from ontrack.sandbox.checks import get_sandbox_checks
 from ontrack.sandbox.docker_runner import DockerSandboxBackend, SandboxBackend
+from ontrack.security.auth_engine import AuthTestPolicy
+from ontrack.security.checks import get_security_checks
 from ontrack.testing.checks import get_functional_checks
 
 FAILING_SEVERITIES: frozenset[Severity] = frozenset(
@@ -40,11 +42,13 @@ class AuditOrchestrator:
         *,
         enable_sandbox: bool = False,
         enable_functional: bool = False,
+        enable_security: bool = False,
         sandbox: SandboxBackend | None = None,
         artifacts_dir: Path | str | None = None,
         api_url: str | None = None,
         asgi_app: str | None = None,
         frontend_url: str | None = None,
+        auth_policy: AuthTestPolicy | None = None,
         flakiness_runs: int = 1,
         min_coverage_pct: float = 60.0,
     ) -> None:
@@ -68,6 +72,14 @@ class AuditOrchestrator:
                         frontend_url=frontend_url,
                         flakiness_runs=flakiness_runs,
                         min_coverage_pct=min_coverage_pct,
+                    )
+                )
+            if enable_security:
+                self._checks.extend(
+                    get_security_checks(
+                        api_url=api_url,
+                        asgi_app=asgi_app,
+                        auth_policy=auth_policy,
                     )
                 )
         self._discovery = ProjectDiscoveryEngine()
@@ -295,11 +307,13 @@ def run_audit(
     *,
     enable_sandbox: bool = False,
     enable_functional: bool = False,
+    enable_security: bool = False,
     sandbox: SandboxBackend | None = None,
     artifacts_dir: Path | str | None = None,
     api_url: str | None = None,
     asgi_app: str | None = None,
     frontend_url: str | None = None,
+    auth_policy: AuthTestPolicy | None = None,
     flakiness_runs: int = 1,
     min_coverage_pct: float = 60.0,
 ) -> UnifiedAssessmentReport:
@@ -307,11 +321,13 @@ def run_audit(
     return AuditOrchestrator(
         enable_sandbox=enable_sandbox,
         enable_functional=enable_functional,
+        enable_security=enable_security,
         sandbox=sandbox,
         artifacts_dir=artifacts_dir,
         api_url=api_url,
         asgi_app=asgi_app,
         frontend_url=frontend_url,
+        auth_policy=auth_policy,
         flakiness_runs=flakiness_runs,
         min_coverage_pct=min_coverage_pct,
     ).audit_workspace_path(target)

@@ -20,6 +20,8 @@ from ontrack.orchestrator.engine import run_audit
 from ontrack.orchestrator.planner import ExecutionPlanner
 from ontrack.reporting.console import (
     render_api_audit,
+    render_auth_audit,
+    render_dast_report,
     render_discovery_report,
     render_execution_plan,
     render_frontend_audit,
@@ -27,6 +29,7 @@ from ontrack.reporting.console import (
     render_regression_diff,
     render_sandbox_preflight,
     render_sandbox_result,
+    render_security_scan,
     render_test_suite_run,
     render_unified_report,
 )
@@ -35,6 +38,15 @@ from ontrack.sandbox.artifacts import ArtifactStore
 from ontrack.sandbox.checks import get_sandbox_checks
 from ontrack.sandbox.docker_runner import DockerSandboxBackend
 from ontrack.sandbox.models import NetworkPolicy, ResourceLimits, SandboxSpec
+from ontrack.security.auth_engine import AuthSecurityEngine, AuthTestPolicy
+from ontrack.security.checks import get_security_checks
+from ontrack.security.dast import DastScanner
+from ontrack.security.scanners import (
+    ContainerConfigAuditor,
+    DependencyAuditor,
+    SastScanner,
+    SecretScanner,
+)
 from ontrack.testing.api_engine import ApiTestingEngine
 from ontrack.testing.checks import get_functional_checks
 from ontrack.testing.frontend_engine import FrontendTestingEngine
@@ -56,9 +68,23 @@ test_app = typer.Typer(
     help="Phase 3 Functional Testing Engine: unit/integration/coverage, flakiness, regression, API, and Frontend E2E.",
     no_args_is_help=True,
 )
+security_app = typer.Typer(
+    name="security",
+    help="Phase 4 Security & Authentication Engine: SAST, secrets, dependency CVEs, IaC/container audits, DAST, and Auth/RBAC/IDOR.",
+    no_args_is_help=True,
+)
 app.add_typer(sandbox_app, name="sandbox")
 app.add_typer(test_app, name="test")
+app.add_typer(security_app, name="security")
 console = Console()
+
+
+def _load_auth_policy(policy_path: Path | None) -> AuthTestPolicy | None:
+    if policy_path is None:
+        return None
+    return AuthTestPolicy.model_validate(
+        json.loads(policy_path.read_text(encoding="utf-8"))
+    )
 
 
 @app.command("version")
@@ -98,6 +124,9 @@ def plan_cmd(
     functional: bool = typer.Option(
         False, "--functional", help="Include Phase 3 functional testing checks (API, Frontend, Coverage)."
     ),
+    security: bool = typer.Option(
+        False, "--security", help="Include Phase 4 security & auth checks (SAST, CVEs, IaC, DAST, AuthZ)."
+    ),
 ) -> None:
     """Generate the Central Orchestrator's tailored 14-layer execution plan for a project."""
     discovery = discover_project(target)
@@ -106,6 +135,8 @@ def plan_cmd(
         checks.extend(get_sandbox_checks())
     if functional:
         checks.extend(get_functional_checks())
+    if security:
+        checks.extend(get_security_checks())
     planner = ExecutionPlanner(checks)
     execution_plan = planner.build_plan(discovery.profile)
     render_execution_plan(execution_plan, console)
@@ -124,14 +155,22 @@ def audit_cmd(
         "--functional",
         help="Enable Phase 3 functional testing (unit/integration/coverage, API contract tests, Frontend checks).",
     ),
+    security: bool = typer.Option(
+        False,
+        "--security",
+        help="Enable Phase 4 security & auth checks (deep SAST, secrets, CVEs, IaC config, DAST, Auth/RBAC/IDOR).",
+    ),
     api_url: Optional[str] = typer.Option(
-        None, "--api-url", help="Optional live base URL for API functional tests (e.g. http://localhost:8000)."
+        None, "--api-url", help="Optional live base URL for API/DAST/Auth testing (e.g. http://localhost:8000)."
     ),
     asgi_app: Optional[str] = typer.Option(
         None, "--asgi-app", help="Optional ASGI module:attr target for in-process FastAPI testing (e.g. app.main:app)."
     ),
     frontend_url: Optional[str] = typer.Option(
         None, "--frontend-url", help="Optional live frontend URL for Playwright E2E checks."
+    ),
+    auth_policy: Optional[Path] = typer.Option(
+        None, "--auth-policy", help="Optional JSON file describing AuthTestPolicy for RBAC/IDOR/login verification."
     ),
     flakiness_runs: int = typer.Option(
         1, "--flakiness-runs", min=1, max=10, help="Repeat test suite N times to detect flaky tests."
@@ -156,10 +195,12 @@ def audit_cmd(
         target,
         enable_sandbox=sandbox,
         enable_functional=functional,
+        enable_security=security,
         artifacts_dir=artifacts_dir,
         api_url=api_url,
         asgi_app=asgi_app,
         frontend_url=frontend_url,
+        auth_policy=_load_auth_policy(auth_policy),
         flakiness_runs=flakiness_runs,
         min_coverage_pct=min_coverage,
     )
@@ -335,6 +376,72 @@ def test_frontend_cmd(
     with open_project_source(target) as workspace:
         summary = engine.audit_frontend(workspace.root_path, target_url=url)
     render_frontend_audit(summary, console)
+
+
+@security_app.command("scan")
+def security_scan_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+) -> None:
+    """Run SAST, secret entropy detection, dependency CVE auditing, and container/IaC config audits."""
+    with open_project_source(target) as workspace:
+        sast = SastScanner().scan(workspace.root_path)
+        secrets = SecretScanner().scan(workspace.root_path)
+        deps = DependencyAuditor().audit(workspace.root_path)
+        config = ContainerConfigAuditor().audit(workspace.root_path)
+        render_security_scan(
+            project_name=workspace.project_name,
+            sast=sast,
+            secrets=secrets,
+            deps=deps,
+            config=config,
+            console=console,
+        )
+
+
+@security_app.command("dast")
+def security_dast_cmd(
+    target: str = typer.Argument(..., help="Path to local project directory."),
+    api_url: Optional[str] = typer.Option(
+        None, "--api-url", help="Live base URL to probe with authorized DAST checks."
+    ),
+    asgi_app: Optional[str] = typer.Option(
+        None, "--asgi-app", help="ASGI module:attr target (e.g. app.main:app)."
+    ),
+) -> None:
+    """Run authorized DAST probes (security headers, CORS, XSS, SQLi leakage, path traversal, cookies)."""
+    scanner = DastScanner()
+    if api_url:
+        result = scanner.scan_live_url(api_url)
+    else:
+        with open_project_source(target) as workspace:
+            result = scanner.scan_project_asgi(workspace.root_path, asgi_target=asgi_app)
+    render_dast_report(result, console)
+
+
+@security_app.command("auth")
+def security_auth_cmd(
+    target: str = typer.Argument(..., help="Path to local project directory."),
+    api_url: Optional[str] = typer.Option(
+        None, "--api-url", help="Live base URL for dynamic auth/RBAC/IDOR testing."
+    ),
+    asgi_app: Optional[str] = typer.Option(
+        None, "--asgi-app", help="ASGI module:attr target (e.g. app.main:app)."
+    ),
+    policy: Optional[Path] = typer.Option(
+        None, "--policy", "-p", help="Path to AuthTestPolicy JSON for login, RBAC, and IDOR scenarios."
+    ),
+) -> None:
+    """Run dynamic Authentication, JWT forgery/expiry, RBAC, and Object-Level Authorization (IDOR) tests."""
+    engine = AuthSecurityEngine()
+    loaded_policy = _load_auth_policy(policy)
+    if api_url:
+        result = engine.test_live_url(api_url, policy=loaded_policy)
+    else:
+        with open_project_source(target) as workspace:
+            result = engine.test_project_asgi(
+                workspace.root_path, asgi_target=asgi_app, policy=loaded_policy
+            )
+    render_auth_audit(result, console)
 
 
 if __name__ == "__main__":

@@ -101,3 +101,24 @@ def test_cli_phase3_test_commands(tmp_path: Path) -> None:
     assert "NO REGRESSIONS" in reg_res.stdout
 
 
+def test_cli_phase4_security_commands() -> None:
+    scan_res = runner.invoke(
+        app, ["security", "scan", str(BENCHMARK_DIR)], env={"COLUMNS": "180"}
+    )
+    assert scan_res.exit_code == 0
+    assert "SAST-007" in scan_res.stdout
+
+    dast_res = runner.invoke(
+        app, ["security", "dast", str(BENCHMARK_DIR)], env={"COLUMNS": "180"}
+    )
+    assert dast_res.exit_code == 0
+    assert "DAST-CORS-001" in dast_res.stdout
+
+    auth_res = runner.invoke(
+        app, ["security", "auth", str(BENCHMARK_DIR)], env={"COLUMNS": "180"}
+    )
+    assert auth_res.exit_code == 0
+    assert "AUTH-003" in auth_res.stdout
+
+
+
