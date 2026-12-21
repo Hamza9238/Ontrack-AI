@@ -7,6 +7,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from ontrack.agents.models import MultiAgentRunReport, ReviewVerdict
 from ontrack.architecture.models import (
     ArchitectureAuditResult,
     DesignConsistencyResult,
@@ -1091,4 +1092,74 @@ def render_monitoring_audit(result: MonitoringAuditResult, console: Console) -> 
         for iss in result.issues:
             i_tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, iss.file_path or "-")
         console.print(i_tbl)
+
+
+def render_agent_roster(console: Console) -> None:
+    """Display all 13 specialized OnTrack AI agents and their responsibilities."""
+    table = Table(title="OnTrack AI - 13 Specialized Agents", show_lines=True)
+    table.add_column("#", justify="right")
+    table.add_column("Agent", style="bold magenta")
+    table.add_column("Role ID", style="cyan")
+    table.add_column("Main Responsibility")
+    table.add_column("Engineering Layers")
+    for idx, defn in enumerate(AGENT_REGISTRY.values(), start=1):
+        layers_str = ", ".join(l.value for l in defn.layers) if defn.layers else "Cross-cutting (all 14 layers)"
+        table.add_row(str(idx), defn.display_name, defn.role.value, defn.responsibility, layers_str)
+    console.print(table)
+
+
+def render_multi_agent_report(report: MultiAgentRunReport, console: Console) -> None:
+    """Render Phase 9 LangGraph Multi-Agent Workflow Report, Review, Hallucination Eval & Remediation Plan."""
+    render_unified_report(report.assessment_report, console)
+
+    ev = report.llm_eval
+    verified_cnt = sum(1 for r in report.finding_reviews if r.verdict == ReviewVerdict.VERIFIED)
+    eval_badge = "[bold green]GROUNDED (PASS)[/bold green]" if ev.passed else "[bold red]HALLUCINATION FLAGGED[/bold red]"
+    summary = (
+        f"[bold]Workflow ID:[/bold] {report.workflow_id} | [bold]Engine:[/bold] {report.engine}\n"
+        f"[bold]LLM Backend:[/bold] {report.llm_backend}\n"
+        f"[bold]Pipeline Nodes:[/bold] {' -> '.join(report.workflow_nodes_executed)}\n"
+        f"[bold]Agents Executed:[/bold] {sum(1 for r in report.agent_records if r.executed)} / {len(report.agent_records)}\n"
+        f"[bold]Review Agent:[/bold] {verified_cnt}/{len(report.finding_reviews)} findings verified against SHA-256 evidence\n"
+        f"[bold]Hallucination Eval:[/bold] {eval_badge} (grounding={ev.grounding_rate_pct:.1f}%, flags={len(ev.flags)})\n"
+        f"[bold]Remediation Proposals:[/bold] {len(report.remediation_proposals)} (all gated on human approval)"
+    )
+    console.print(
+        Panel(
+            summary,
+            title="OnTrack AI - Phase 9 Multi-Agent Orchestration Summary",
+            border_style="green" if ev.passed else "red",
+        )
+    )
+
+    a_tbl = Table(title="Specialized Agent Execution & Grounded AI Interpretations", show_lines=True)
+    a_tbl.add_column("Agent", style="bold magenta")
+    a_tbl.add_column("Active")
+    a_tbl.add_column("Evd", justify="right")
+    a_tbl.add_column("Conf", justify="right")
+    a_tbl.add_column("AI Interpretation (Separated from Evidence)")
+    for rec in report.agent_records:
+        act = Text("YES", style="bold green") if rec.executed else Text("SKIP", style="dim")
+        conf = f"{rec.ai_interpretation.confidence:.2f}" if rec.ai_interpretation else "-"
+        interp_txt = rec.ai_interpretation.summary if rec.ai_interpretation else "-"
+        a_tbl.add_row(rec.display_name, act, str(len(rec.evidence_ids_cited)), conf, interp_txt)
+    console.print(a_tbl)
+
+    if report.remediation_proposals:
+        r_tbl = Table(title="Prioritized Remediation Proposals (Top 15)", show_lines=True)
+        r_tbl.add_column("ID", style="dim")
+        r_tbl.add_column("Priority")
+        r_tbl.add_column("Layer", style="cyan")
+        r_tbl.add_column("Proposal", style="bold")
+        r_tbl.add_column("Verification Command")
+        for prop in report.remediation_proposals[:15]:
+            p_style = "bold red" if prop.priority in {"P0", "P1"} else "yellow"
+            r_tbl.add_row(
+                prop.proposal_id,
+                Text(prop.priority, style=p_style),
+                prop.layer.value,
+                prop.title,
+                prop.verification_commands[0] if prop.verification_commands else "-",
+            )
+        console.print(r_tbl)
 

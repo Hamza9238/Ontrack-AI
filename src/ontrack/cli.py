@@ -12,6 +12,8 @@ from rich.table import Table
 import typer
 
 from ontrack import __version__
+from ontrack.agents.llm import DeterministicEvidenceReasoner, OpenAICompatibleLLMClient
+from ontrack.agents.workflow import MultiAgentWorkflow
 from ontrack.architecture.analyzer import ArchitectureAnalyzer
 from ontrack.architecture.design import DesignConsistencyAnalyzer
 from ontrack.benchmark import evaluate_benchmark
@@ -34,6 +36,7 @@ from ontrack.performance.cache_cdn import CacheCdnAnalyzer
 from ontrack.performance.checks import get_phase6_checks
 from ontrack.performance.load_engine import LoadTestEngine, ScalingConfigAnalyzer
 from ontrack.reporting.console import (
+    render_agent_roster,
     render_api_audit,
     render_architecture_audit,
     render_auth_audit,
@@ -50,6 +53,7 @@ from ontrack.reporting.console import (
     render_load_test_report,
     render_log_audit,
     render_monitoring_audit,
+    render_multi_agent_report,
     render_regression_diff,
     render_sandbox_preflight,
     render_sandbox_result,
@@ -122,6 +126,11 @@ obs_app = typer.Typer(
     help="Phase 8 Observability Engine: error/log analysis, Prometheus metrics & alert simulation, and distributed tracing.",
     no_args_is_help=True,
 )
+agents_app = typer.Typer(
+    name="agents",
+    help="Phase 9 AI Multi-Agent Orchestration: 13 specialized agents over LangGraph StateGraph with hallucination checks.",
+    no_args_is_help=True,
+)
 app.add_typer(sandbox_app, name="sandbox")
 app.add_typer(test_app, name="test")
 app.add_typer(security_app, name="security")
@@ -130,6 +139,7 @@ app.add_typer(db_app, name="db")
 app.add_typer(perf_app, name="perf")
 app.add_typer(infra_app, name="infra")
 app.add_typer(obs_app, name="obs")
+app.add_typer(agents_app, name="agents")
 console = Console()
 
 
@@ -764,6 +774,63 @@ def obs_monitoring_cmd(
             delivery_snapshot=_load_alert_delivery_snapshot(delivery_snapshot),
         )
     render_monitoring_audit(result, console)
+
+
+@agents_app.command("list")
+def agents_list_cmd() -> None:
+    """Display all 13 specialized OnTrack AI agents and their owned engineering layers."""
+    render_agent_roster(console)
+
+
+@agents_app.command("run")
+def agents_run_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    all_phases: bool = typer.Option(
+        False,
+        "--all-phases",
+        help="Enable all Phase 3-8 verification engines inside the LangGraph multi-agent run.",
+    ),
+    functional: bool = typer.Option(False, "--functional", help="Enable Phase 3 functional checks."),
+    security: bool = typer.Option(False, "--security", help="Enable Phase 4 security & auth checks."),
+    arch_db: bool = typer.Option(False, "--arch-db", help="Enable Phase 5 architecture & database checks."),
+    performance: bool = typer.Option(False, "--performance", help="Enable Phase 6 caching & scaling checks."),
+    devops: bool = typer.Option(False, "--devops", help="Enable Phase 7 hosting & CI/CD checks."),
+    observability: bool = typer.Option(False, "--observability", help="Enable Phase 8 observability checks."),
+    llm_url: Optional[str] = typer.Option(
+        None, "--llm-url", help="Optional OpenAI-compatible API base URL (defaults to deterministic evidence reasoner)."
+    ),
+    llm_model: str = typer.Option("gpt-4o-mini", "--llm-model", help="Model name when --llm-url is configured."),
+    json_out: Optional[Path] = typer.Option(None, "--json", "-j", help="Save full MultiAgentRunReport JSON."),
+    mermaid_out: Optional[Path] = typer.Option(
+        None, "--mermaid-out", "-m", help="Save LangGraph workflow Mermaid diagram (.mmd)."
+    ),
+) -> None:
+    """Execute the 13-agent LangGraph StateGraph workflow with Review & Hallucination verification."""
+    llm_client = (
+        OpenAICompatibleLLMClient(base_url=llm_url, model_name=llm_model)
+        if llm_url
+        else DeterministicEvidenceReasoner()
+    )
+    workflow = MultiAgentWorkflow(
+        llm=llm_client,
+        enable_functional=all_phases or functional,
+        enable_security=all_phases or security,
+        enable_arch_db=all_phases or arch_db,
+        enable_performance=all_phases or performance,
+        enable_devops=all_phases or devops,
+        enable_observability=all_phases or observability,
+    )
+    report = workflow.run(target)
+    render_multi_agent_report(report, console)
+
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[green]Saved multi-agent JSON report to {json_out}[/green]")
+    if mermaid_out is not None:
+        mermaid_out.parent.mkdir(parents=True, exist_ok=True)
+        mermaid_out.write_text(report.mermaid_workflow + "\n", encoding="utf-8")
+        console.print(f"[green]Saved LangGraph Mermaid diagram to {mermaid_out}[/green]")
 
 
 if __name__ == "__main__":

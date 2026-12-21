@@ -1,6 +1,7 @@
 """Rich CLI renderers and JSON/Markdown report exporters."""
 
 from ontrack.reporting.console import (
+    render_agent_roster,
     render_api_audit,
     render_architecture_audit,
     render_auth_audit,
@@ -17,6 +18,7 @@ from ontrack.reporting.console import (
     render_load_test_report,
     render_log_audit,
     render_monitoring_audit,
+    render_multi_agent_report,
     render_regression_diff,
     render_sandbox_preflight,
     render_sandbox_result,
@@ -29,6 +31,7 @@ from ontrack.reporting.exporters import export_report_json, export_report_markdo
 __all__ = [
     "export_report_json",
     "export_report_markdown",
+    "render_agent_roster",
     "render_api_audit",
     "render_architecture_audit",
     "render_auth_audit",
@@ -45,6 +48,7 @@ __all__ = [
     "render_load_test_report",
     "render_log_audit",
     "render_monitoring_audit",
+    "render_multi_agent_report",
     "render_regression_diff",
     "render_sandbox_preflight",
     "render_sandbox_result",
