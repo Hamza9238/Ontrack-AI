@@ -11,7 +11,7 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
 3. **No Single Numerical Release Score**: Production readiness (`READY`, `CONDITIONAL`, `NEEDS_VERIFICATION`, `BLOCKED`) is determined by structured release gates and blockers — a fast frontend never masks a critical authentication vulnerability.
 4. **Self-Testing Benchmark Harness**: Built-in deliberately flawed sample applications (`benchmarks/vulnerable_shop/`) measure recall, precision, severity accuracy, and determinism across repeated runs.
 
-## Current Status — Phases 1–8 Implemented (All 14 Engineering Layers Active!)
+## Current Status — Phases 1–9 Implemented (14 Layers + 13-Agent LangGraph Orchestration)
 
 - **Phase 1 — Discovery & 14-Layer Foundation** (`src/ontrack/domain/`, `discovery/`, `orchestrator/`): 14 engineering layers, 13 specialized agent roles, multi-source ingestion (local, `.zip`, Git), language/framework/dependency discovery, baseline static checks, and self-testing benchmark (`benchmarks/vulnerable_shop/`).
 - **Phase 2 — Secure Execution Engine** (`src/ontrack/sandbox/`): Hardened Docker sandbox (`--cap-drop=ALL`, `--read-only`, `--network=none` / `--internal` bridge, CPU/memory/PID limits, forced timeout kill, SHA-256 `ArtifactStore`).
@@ -20,9 +20,11 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
 - **Phase 5 — Database & Architecture** (`src/ontrack/architecture/`, `src/ontrack/database/`): System design requirements consistency, NetworkX dependency graph & Ca/Ce coupling + Mermaid export, SQLAlchemy/SQL schema & index audits, N+1 detection, SQLite `EXPLAIN QUERY PLAN` benchmarks, and backup/restore roundtrip simulation.
 - **Phase 6 — Performance & Scaling** (`src/ontrack/performance/`): Caching/CDN TTL & cross-user isolation probes, concurrent Baseline/Load/Stress/Spike/Soak benchmarking with p50/p95/p99 & `tracemalloc` telemetry, and async blocking-I/O / DB pool / scaling checks.
 - **Phase 7 — Infrastructure & DevOps** (`src/ontrack/devops/`): Hosting/IaC/env-var/K8s/Terraform audits, rollback & restart simulation, read-only cloud & GitHub branch-protection governance, CI/CD security & Git history secret checks.
-- **Phase 8 — Observability** (`src/ontrack/observability/`):
-  - **Error Tracking & Logs** (`LogObservabilityAnalyzer`, `RuntimeLogVerifier`): AST PII/credential logging detection, bare `print()` & unlogged exception checks, structured JSON logging & request-ID correlation checks, plus live `logging.Handler` runtime probing for 5xx stack-trace leakage and silent failures.
-  - **Monitoring, Alerts & Distributed Tracing** (`MonitoringAlertsAnalyzer`): Prometheus `/metrics` exposition probing, golden-signal alert coverage (CPU/memory, 5xx errors, latency, availability), Alertmanager receiver verification, PromQL threshold normal-vs-breach simulation, OpenTelemetry tracing checks, and authorized `AlertDeliverySnapshot` verification.
+- **Phase 8 — Observability** (`src/ontrack/observability/`): Error/log PII & correlation analysis, runtime 5xx log capture, Prometheus `/metrics` & golden-signal alert simulation, OpenTelemetry tracing, and alert delivery verification.
+- **Phase 9 — AI Multi-Agent Orchestration** (`src/ontrack/agents/`):
+  - **13 Specialized Agents** (`specialists.py`): 11 domain-specialist agents + `ReviewAgent` (SHA-256 evidence verification) + `RemediationAgent` (prioritized human-gated fix proposals) + dynamic `ToolSelector`.
+  - **LangGraph `StateGraph` Workflow** (`workflow.py`): `discover -> select_tools -> execute_tools -> run_domain_agents -> review_findings -> evaluate_hallucinations -> propose_remediations`, with Mermaid workflow export.
+  - **Structured LLM Client & Hallucination Evaluator** (`llm.py`, `evaluator.py`): Pydantic-enforced `StructuredAgentExplanation` (offline `DeterministicEvidenceReasoner` + `OpenAICompatibleLLMClient`) audited against 5 grounding rules (`HALLUC-001`..`HALLUC-005`: phantom evidence IDs, phantom files, false PASS contradictions, unverified-mode inflation, unbacked confidence).
 
 ## Quickstart
 
@@ -66,6 +68,10 @@ python -m ontrack.cli infra cicd benchmarks/vulnerable_shop
 python -m ontrack.cli obs logs benchmarks/vulnerable_shop
 python -m ontrack.cli obs monitoring benchmarks/vulnerable_shop
 
+# Phase 9: AI Multi-Agent LangGraph Orchestration (13 agents + hallucination eval)
+python -m ontrack.cli agents list
+python -m ontrack.cli agents run benchmarks/vulnerable_shop --all-phases --json .ontrack-reports/agents.json --mermaid-out .ontrack-reports/workflow.mmd
+
 # Unified 14-layer audit across all verification engines
 python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --arch-db --performance --devops --observability --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
 
@@ -84,7 +90,7 @@ pytest
 - [x] **Phase 6** — Performance & Scaling (load/stress/spike/soak benchmarking with p50/p95/p99 & memory telemetry, Redis/HTTP cache isolation & CDN compression, bottleneck detection)
 - [x] **Phase 7** — Infrastructure & DevOps (Docker/IaC/env-var/K8s/Terraform audits, restart & rollback simulation, read-only cloud & GitHub branch-protection governance, CI/CD security & Git history)
 - [x] **Phase 8** — Observability (error/log PII & correlation analysis, runtime 5xx log capture, Prometheus `/metrics` & golden-signal alert simulation, OpenTelemetry tracing, alert delivery verification)
-- [ ] **Phase 9** — AI multi-agent orchestration (LangGraph workflows, Review Agent, hallucination checks)
+- [x] **Phase 9** — AI multi-agent orchestration (13 specialized agents, LangGraph StateGraph workflow, structured LLM outputs, dynamic tool selection, Review Agent, 5-rule hallucination & grounding evaluator)
 - [ ] **Phase 10** — Remediation engine (AI patches, human approval, regression & security re-verification)
 - [ ] **Phase 11** — Web dashboard (Next.js + FastAPI + PostgreSQL + Redis/Celery)
 - [ ] **Phase 12** — Production integrations (GitHub, cloud read-only integrations, CI/CD, scheduled scans)
