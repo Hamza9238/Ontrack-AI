@@ -182,6 +182,23 @@ def test_cli_phase7_infra_commands() -> None:
     assert "CICD-007" in cicd_res.stdout
 
 
+def test_cli_phase8_observability_commands() -> None:
+    logs_res = runner.invoke(
+        app, ["obs", "logs", str(BENCHMARK_DIR)], env={"COLUMNS": "180"}
+    )
+    assert logs_res.exit_code == 0
+    assert "Error Tracking & Logs Report" in logs_res.stdout
+    assert "OBS-004" in logs_res.stdout
+
+    mon_res = runner.invoke(
+        app, ["obs", "monitoring", str(BENCHMARK_DIR)], env={"COLUMNS": "180"}
+    )
+    assert mon_res.exit_code == 0
+    assert "Monitoring, Alerts & Tracing Report" in mon_res.stdout
+    assert "MON-002" in mon_res.stdout
+
+
+
 
 
 
