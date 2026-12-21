@@ -23,10 +23,10 @@ from ontrack.observability.models import (
 from ontrack.testing.api_engine import _discover_fastapi_asgi_target
 
 _GOLDEN_SIGNAL_PATTERNS: dict[str, re.Pattern[str]] = {
-    "cpu_memory": re.compile(r"\b(?:cpu|memory|mem_|rss|oom|container_cpu|process_resident_memory)\b", re.IGNORECASE),
-    "error_rate": re.compile(r"(?:5xx|5\.\.|status\s*=~\s*[\"']5|http_.*error|error_rate|errors_total)", re.IGNORECASE),
-    "latency": re.compile(r"\b(?:latency|duration|histogram_quantile|p95|p99|response_time)\b", re.IGNORECASE),
-    "availability": re.compile(r"(?:\bup\s*==\s*0\b|\bdown\b|\bdatabase\b|\bpostgres\b|\bredis\b|\bhealth\b|\bavailability\b)", re.IGNORECASE),
+    "cpu_memory": re.compile(r"(?:cpu|memory|mem_|rss|oom)", re.IGNORECASE),
+    "error_rate": re.compile(r"(?:5xx|5\.\.|status\s*=~\s*[\"']5|error)", re.IGNORECASE),
+    "latency": re.compile(r"(?:latency|duration|histogram_quantile|p95|p99|response_time)", re.IGNORECASE),
+    "availability": re.compile(r"(?:up\s*==\s*0|down|database|postgres|redis|health|availab)", re.IGNORECASE),
 }
 
 _PROMQL_CMP_RE = re.compile(r"(==|!=|>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)\s*$")

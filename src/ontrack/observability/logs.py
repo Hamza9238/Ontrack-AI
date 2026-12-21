@@ -197,7 +197,9 @@ class RuntimeLogVerifier:
         from fastapi.testclient import TestClient
 
         root_logger = logging.getLogger()
+        prev_level = root_logger.level
         handler = _MemoryLogHandler()
+        root_logger.setLevel(logging.DEBUG)
         root_logger.addHandler(handler)
         try:
             with TestClient(asgi_app, raise_server_exceptions=False) as client:
@@ -210,6 +212,7 @@ class RuntimeLogVerifier:
                 )
         finally:
             root_logger.removeHandler(handler)
+            root_logger.setLevel(prev_level)
 
     def probe_project(
         self,
