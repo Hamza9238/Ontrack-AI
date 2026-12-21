@@ -22,6 +22,7 @@ from ontrack.domain.models import (
     Severity,
     UnifiedAssessmentReport,
 )
+from ontrack.observability.models import LogAuditResult, MonitoringAuditResult
 from ontrack.performance.models import (
     CacheAuditResult,
     LoadTestReport,
@@ -1001,4 +1002,93 @@ def render_devops_audit(result: DevOpsAuditResult, console: Console) -> None:
             loc = f"{iss.file_path}:{iss.line}" if iss.file_path and iss.line else (iss.file_path or "-")
             tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, loc)
         console.print(tbl)
+
+
+def render_log_audit(result: LogAuditResult, console: Console) -> None:
+    """Render Phase 8 Error Tracking & Logs Audit Report (Layer 11)."""
+    rt = result.runtime
+    header = (
+        f"[bold]Project:[/bold] {result.project_name}\n"
+        f"[bold]Files Scanned:[/bold] {result.files_scanned}\n"
+        f"[bold]Capabilities:[/bold] structured_logging={'yes' if result.has_structured_logging else 'no'} | "
+        f"correlation_ids={'yes' if result.has_request_correlation else 'no'} | "
+        f"error_aggregation={'yes' if result.has_error_aggregation else 'no'}\n"
+        f"[bold]Runtime Probe:[/bold] {'executed' if rt.executed else 'skipped'} "
+        f"(request_id_echoed={'yes' if rt.request_id_echoed else 'no'}, "
+        f"stack_leaked={'YES' if rt.client_stack_trace_leaked else 'no'}, "
+        f"captured_logs={rt.captured_log_count})\n"
+        f"[bold]Issues Found:[/bold] {len(result.issues)}"
+    )
+    if rt.skip_reason:
+        header += f"\n[bold yellow]Runtime Note:[/bold yellow] {rt.skip_reason}"
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 8 Error Tracking & Logs Report (Layer 11)",
+            border_style="red" if result.issues else "green",
+        )
+    )
+    if result.issues:
+        tbl = Table(title="Error Tracking & Logging Findings", show_lines=True)
+        tbl.add_column("Rule", style="cyan")
+        tbl.add_column("Severity")
+        tbl.add_column("Category", style="magenta")
+        tbl.add_column("Title", style="bold")
+        tbl.add_column("Location")
+        for iss in result.issues:
+            loc = f"{iss.file_path}:{iss.line}" if iss.file_path and iss.line else (iss.file_path or iss.endpoint or "-")
+            tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, loc)
+        console.print(tbl)
+
+
+def render_monitoring_audit(result: MonitoringAuditResult, console: Console) -> None:
+    """Render Phase 8 Monitoring, Alert Simulation & Distributed Tracing Report (Layer 12)."""
+    header = (
+        f"[bold]Project:[/bold] {result.project_name}\n"
+        f"[bold]Metrics Instrumentation:[/bold] {'yes' if result.has_metrics_instrumentation else 'no'} | "
+        f"/metrics live={'yes (' + str(len(result.metrics_exposed)) + ' metrics)' if result.metrics_endpoint_live else 'no'}\n"
+        f"[bold]Distributed Tracing:[/bold] {'yes' if result.has_distributed_tracing else 'no'}\n"
+        f"[bold]Alert Rules:[/bold] {len(result.alert_rules)} parsed | {len(result.alert_simulations)} simulated\n"
+        f"[bold]Golden Signals:[/bold] covered={', '.join(result.golden_signals_covered) or 'none'} | "
+        f"missing={', '.join(result.golden_signals_missing) or 'none'}\n"
+        f"[bold]External Alert Delivery Verified:[/bold] {'yes' if result.external_delivery_verified else 'no'}\n"
+        f"[bold]Issues Found:[/bold] {len(result.issues)}"
+    )
+    if result.external_skip_reason:
+        header += f"\n[bold yellow]Delivery Note:[/bold yellow] {result.external_skip_reason}"
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 8 Monitoring, Alerts & Tracing Report (Layer 12)",
+            border_style="red" if result.issues else "green",
+        )
+    )
+    if result.alert_simulations:
+        s_tbl = Table(title="Simulated Alert Rule Verification", show_lines=True)
+        s_tbl.add_column("Alert Name", style="bold cyan")
+        s_tbl.add_column("Expression")
+        s_tbl.add_column("Normal")
+        s_tbl.add_column("Breach")
+        s_tbl.add_column("Result")
+        for s in result.alert_simulations:
+            st = Text("PASS", style="bold green") if s.passed else Text("FAIL", style="bold red")
+            s_tbl.add_row(
+                s.alert_name,
+                s.expr,
+                "silent" if not s.fired_on_normal else "FIRED",
+                "FIRED" if s.fired_on_failure else "silent",
+                st,
+            )
+        console.print(s_tbl)
+
+    if result.issues:
+        i_tbl = Table(title="Monitoring, Alerts & Tracing Findings", show_lines=True)
+        i_tbl.add_column("Rule", style="cyan")
+        i_tbl.add_column("Severity")
+        i_tbl.add_column("Category", style="magenta")
+        i_tbl.add_column("Title", style="bold")
+        i_tbl.add_column("Location")
+        for iss in result.issues:
+            i_tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, iss.file_path or "-")
+        console.print(i_tbl)
 

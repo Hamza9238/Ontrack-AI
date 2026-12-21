@@ -28,6 +28,7 @@ from ontrack.sandbox.docker_runner import DockerSandboxBackend, SandboxBackend
 
 if TYPE_CHECKING:
     from ontrack.devops.models import CloudSnapshot, GitHubGovernanceSnapshot
+    from ontrack.observability.models import AlertDeliverySnapshot
     from ontrack.security.auth_engine import AuthTestPolicy
 
 FAILING_SEVERITIES: frozenset[Severity] = frozenset(
@@ -48,14 +49,17 @@ class AuditOrchestrator:
         enable_arch_db: bool = False,
         enable_performance: bool = False,
         enable_devops: bool = False,
+        enable_observability: bool = False,
         sandbox: SandboxBackend | None = None,
         artifacts_dir: Path | str | None = None,
         api_url: str | None = None,
         asgi_app: str | None = None,
         frontend_url: str | None = None,
+        error_endpoint: str | None = None,
         auth_policy: AuthTestPolicy | None = None,
         cloud_snapshot: CloudSnapshot | None = None,
         github_snapshot: GitHubGovernanceSnapshot | None = None,
+        alert_delivery_snapshot: AlertDeliverySnapshot | None = None,
         flakiness_runs: int = 1,
         min_coverage_pct: float = 60.0,
     ) -> None:
@@ -114,6 +118,17 @@ class AuditOrchestrator:
                         asgi_app=asgi_app,
                         cloud_snapshot=cloud_snapshot,
                         github_snapshot=github_snapshot,
+                    )
+                )
+            if enable_observability:
+                from ontrack.observability.checks import get_phase8_checks
+
+                self._checks.extend(
+                    get_phase8_checks(
+                        api_url=api_url,
+                        asgi_app=asgi_app,
+                        error_endpoint=error_endpoint,
+                        delivery_snapshot=alert_delivery_snapshot,
                     )
                 )
         self._discovery = ProjectDiscoveryEngine()
@@ -345,14 +360,17 @@ def run_audit(
     enable_arch_db: bool = False,
     enable_performance: bool = False,
     enable_devops: bool = False,
+    enable_observability: bool = False,
     sandbox: SandboxBackend | None = None,
     artifacts_dir: Path | str | None = None,
     api_url: str | None = None,
     asgi_app: str | None = None,
     frontend_url: str | None = None,
+    error_endpoint: str | None = None,
     auth_policy: AuthTestPolicy | None = None,
     cloud_snapshot: CloudSnapshot | None = None,
     github_snapshot: GitHubGovernanceSnapshot | None = None,
+    alert_delivery_snapshot: AlertDeliverySnapshot | None = None,
     flakiness_runs: int = 1,
     min_coverage_pct: float = 60.0,
 ) -> UnifiedAssessmentReport:
@@ -364,14 +382,17 @@ def run_audit(
         enable_arch_db=enable_arch_db,
         enable_performance=enable_performance,
         enable_devops=enable_devops,
+        enable_observability=enable_observability,
         sandbox=sandbox,
         artifacts_dir=artifacts_dir,
         api_url=api_url,
         asgi_app=asgi_app,
         frontend_url=frontend_url,
+        error_endpoint=error_endpoint,
         auth_policy=auth_policy,
         cloud_snapshot=cloud_snapshot,
         github_snapshot=github_snapshot,
+        alert_delivery_snapshot=alert_delivery_snapshot,
         flakiness_runs=flakiness_runs,
         min_coverage_pct=min_coverage_pct,
     ).audit_workspace_path(target)

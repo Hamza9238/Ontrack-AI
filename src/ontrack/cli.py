@@ -23,6 +23,10 @@ from ontrack.devops.infra import InfraDeploymentAuditor
 from ontrack.devops.models import CloudSnapshot, GitHubGovernanceSnapshot
 from ontrack.discovery.ingest import open_project_source
 from ontrack.discovery.scanner import discover_project
+from ontrack.observability.checks import get_phase8_checks
+from ontrack.observability.logs import LogObservabilityAnalyzer
+from ontrack.observability.models import AlertDeliverySnapshot
+from ontrack.observability.monitoring import MonitoringAlertsAnalyzer
 from ontrack.orchestrator.checks.static_baseline import get_default_checks
 from ontrack.orchestrator.engine import run_audit
 from ontrack.orchestrator.planner import ExecutionPlanner
@@ -44,6 +48,8 @@ from ontrack.reporting.console import (
     render_hosting_audit,
     render_layer_catalog,
     render_load_test_report,
+    render_log_audit,
+    render_monitoring_audit,
     render_regression_diff,
     render_sandbox_preflight,
     render_sandbox_result,
@@ -111,6 +117,11 @@ infra_app = typer.Typer(
     help="Phase 7 Infrastructure & DevOps Engine: Docker/IaC/Env/Rollback/Cloud audits and CI/CD & Git governance.",
     no_args_is_help=True,
 )
+obs_app = typer.Typer(
+    name="obs",
+    help="Phase 8 Observability Engine: error/log analysis, Prometheus metrics & alert simulation, and distributed tracing.",
+    no_args_is_help=True,
+)
 app.add_typer(sandbox_app, name="sandbox")
 app.add_typer(test_app, name="test")
 app.add_typer(security_app, name="security")
@@ -118,6 +129,7 @@ app.add_typer(arch_app, name="arch")
 app.add_typer(db_app, name="db")
 app.add_typer(perf_app, name="perf")
 app.add_typer(infra_app, name="infra")
+app.add_typer(obs_app, name="obs")
 console = Console()
 
 
@@ -139,6 +151,14 @@ def _load_github_snapshot(path: Path | None) -> GitHubGovernanceSnapshot | None:
     if path is None:
         return None
     return GitHubGovernanceSnapshot.model_validate(
+        json.loads(path.read_text(encoding="utf-8"))
+    )
+
+
+def _load_alert_delivery_snapshot(path: Path | None) -> AlertDeliverySnapshot | None:
+    if path is None:
+        return None
+    return AlertDeliverySnapshot.model_validate(
         json.loads(path.read_text(encoding="utf-8"))
     )
 
@@ -192,6 +212,9 @@ def plan_cmd(
     devops: bool = typer.Option(
         False, "--devops", help="Include Phase 7 hosting/IaC/rollback/cloud and CI/CD governance checks."
     ),
+    observability: bool = typer.Option(
+        False, "--observability", help="Include Phase 8 logging, metrics, alert simulation, and tracing checks."
+    ),
 ) -> None:
     """Generate the Central Orchestrator's tailored 14-layer execution plan for a project."""
     discovery = discover_project(target)
@@ -208,6 +231,8 @@ def plan_cmd(
         checks.extend(get_phase6_checks())
     if devops:
         checks.extend(get_phase7_checks())
+    if observability:
+        checks.extend(get_phase8_checks())
     planner = ExecutionPlanner(checks)
     execution_plan = planner.build_plan(discovery.profile)
     render_execution_plan(execution_plan, console)
@@ -246,6 +271,11 @@ def audit_cmd(
         "--devops",
         help="Enable Phase 7 hosting/IaC/rollback/cloud and CI/CD governance checks.",
     ),
+    observability: bool = typer.Option(
+        False,
+        "--observability",
+        help="Enable Phase 8 logging/PII/correlation, metrics/alert simulation, and tracing checks.",
+    ),
     api_url: Optional[str] = typer.Option(
         None, "--api-url", help="Optional live base URL for API/DAST/Auth testing (e.g. http://localhost:8000)."
     ),
@@ -255,6 +285,9 @@ def audit_cmd(
     frontend_url: Optional[str] = typer.Option(
         None, "--frontend-url", help="Optional live frontend URL for Playwright E2E checks."
     ),
+    error_endpoint: Optional[str] = typer.Option(
+        None, "--error-endpoint", help="Optional endpoint path that triggers a controlled 5xx error for log diagnostics."
+    ),
     auth_policy: Optional[Path] = typer.Option(
         None, "--auth-policy", help="Optional JSON file describing AuthTestPolicy for RBAC/IDOR/login verification."
     ),
@@ -263,6 +296,9 @@ def audit_cmd(
     ),
     github_snapshot: Optional[Path] = typer.Option(
         None, "--github-snapshot", help="Optional JSON file containing a read-only GitHubGovernanceSnapshot for Layer 8."
+    ),
+    alert_delivery_snapshot: Optional[Path] = typer.Option(
+        None, "--alert-delivery-snapshot", help="Optional JSON file containing an AlertDeliverySnapshot for Layer 12."
     ),
     flakiness_runs: int = typer.Option(
         1, "--flakiness-runs", min=1, max=10, help="Repeat test suite N times to detect flaky tests."
@@ -291,13 +327,16 @@ def audit_cmd(
         enable_arch_db=arch_db,
         enable_performance=performance,
         enable_devops=devops,
+        enable_observability=observability,
         artifacts_dir=artifacts_dir,
         api_url=api_url,
         asgi_app=asgi_app,
         frontend_url=frontend_url,
+        error_endpoint=error_endpoint,
         auth_policy=_load_auth_policy(auth_policy),
         cloud_snapshot=_load_cloud_snapshot(cloud_snapshot),
         github_snapshot=_load_github_snapshot(github_snapshot),
+        alert_delivery_snapshot=_load_alert_delivery_snapshot(alert_delivery_snapshot),
         flakiness_runs=flakiness_runs,
         min_coverage_pct=min_coverage,
     )
@@ -687,6 +726,44 @@ def infra_cicd_cmd(
             github_token=github_token,
         )
     render_devops_audit(result, console)
+
+
+@obs_app.command("logs")
+def obs_logs_cmd(
+    target: str = typer.Argument(..., help="Path to local project directory."),
+    api_url: Optional[str] = typer.Option(None, "--api-url", help="Optional live base URL for runtime log/correlation probes."),
+    asgi_app: Optional[str] = typer.Option(None, "--asgi-app", help="Optional ASGI module:attr for runtime log capture."),
+    error_endpoint: Optional[str] = typer.Option(None, "--error-endpoint", help="Optional 5xx endpoint to verify error diagnostics."),
+) -> None:
+    """Audit structured logging, PII scrubbing, exception diagnostics, and request correlation (Layer 11)."""
+    with open_project_source(target) as workspace:
+        result = LogObservabilityAnalyzer().audit(
+            workspace.root_path,
+            api_url=api_url,
+            asgi_app=asgi_app,
+            error_endpoint=error_endpoint,
+        )
+    render_log_audit(result, console)
+
+
+@obs_app.command("monitoring")
+def obs_monitoring_cmd(
+    target: str = typer.Argument(..., help="Path to local project directory."),
+    api_url: Optional[str] = typer.Option(None, "--api-url", help="Optional live base URL to probe /metrics."),
+    asgi_app: Optional[str] = typer.Option(None, "--asgi-app", help="Optional ASGI module:attr to probe /metrics."),
+    delivery_snapshot: Optional[Path] = typer.Option(
+        None, "--delivery-snapshot", help="Optional read-only AlertDeliverySnapshot JSON."
+    ),
+) -> None:
+    """Audit Prometheus metrics, golden-signal alerts, alert simulation, receivers, and tracing (Layer 12)."""
+    with open_project_source(target) as workspace:
+        result = MonitoringAlertsAnalyzer().audit(
+            workspace.root_path,
+            api_url=api_url,
+            asgi_app=asgi_app,
+            delivery_snapshot=_load_alert_delivery_snapshot(delivery_snapshot),
+        )
+    render_monitoring_audit(result, console)
 
 
 if __name__ == "__main__":
