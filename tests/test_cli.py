@@ -226,6 +226,64 @@ def test_cli_phase9_agents_commands(tmp_path: Path) -> None:
     assert mmd_file.exists()
 
 
+def test_cli_phase10_remediate_commands(tmp_path: Path) -> None:
+    import json
+    import shutil
+
+    shop = tmp_path / "shop_cli"
+    shutil.copytree(BENCHMARK_DIR, shop)
+    plan_json = tmp_path / "plan.json"
+    apply_json = tmp_path / "apply.json"
+
+    plan_res = runner.invoke(
+        app,
+        ["remediate", "plan", str(shop), "--show-diffs", "--json", str(plan_json)],
+        env={"COLUMNS": "180"},
+    )
+    assert plan_res.exit_code == 0
+    assert "DRY-RUN PREVIEW" in plan_res.stdout
+    assert "--- a/" in plan_res.stdout
+    assert plan_json.exists()
+    plan_data = json.loads(plan_json.read_text(encoding="utf-8"))
+    assert plan_data["dry_run"] is True
+    assert plan_data["patches_proposed"] == 11
+
+    apply_res = runner.invoke(
+        app,
+        [
+            "remediate",
+            "apply",
+            str(shop),
+            "--approve",
+            "SEC-004",
+            "--approve",
+            "INFRA-001",
+            "--json",
+            str(apply_json),
+        ],
+        env={"COLUMNS": "180"},
+    )
+    assert apply_res.exit_code == 0
+    assert "APPROVAL-GATED APPLY" in apply_res.stdout
+    assert "VERIFIED_FIXED" in apply_res.stdout
+    assert "REJECTED" in apply_res.stdout
+    assert apply_json.exists()
+    apply_data = json.loads(apply_json.read_text(encoding="utf-8"))
+    assert apply_data["patches_approved"] == 2
+    assert apply_data["patches_verified_fixed"] == 2
+    assert apply_data["patch_success_rate_pct"] == 100.0
+
+    # Test interactive human confirmation prompt (approve first remaining patch, reject rest)
+    inter_res = runner.invoke(
+        app,
+        ["remediate", "apply", str(shop), "--interactive"],
+        input="y\n" + "n\n" * 20,
+        env={"COLUMNS": "180"},
+    )
+    assert inter_res.exit_code == 0
+    assert "VERIFIED_FIXED" in inter_res.stdout
+
+
 
 
 
