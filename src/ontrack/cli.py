@@ -8,7 +8,9 @@ import shlex
 from typing import Optional
 
 from rich.console import Console
+from rich.panel import Panel
 from rich.table import Table
+from rich.text import Text
 import typer
 
 from ontrack import __version__
@@ -35,6 +37,12 @@ from ontrack.orchestrator.planner import ExecutionPlanner
 from ontrack.performance.cache_cdn import CacheCdnAnalyzer
 from ontrack.performance.checks import get_phase6_checks
 from ontrack.performance.load_engine import LoadTestEngine, ScalingConfigAnalyzer
+from ontrack.remediation.engine import RemediationEngine
+from ontrack.remediation.models import (
+    ApprovalStatus,
+    GeneratedPatch,
+    PatchApprovalRecord,
+)
 from ontrack.reporting.console import (
     render_agent_roster,
     render_api_audit,
@@ -55,6 +63,7 @@ from ontrack.reporting.console import (
     render_monitoring_audit,
     render_multi_agent_report,
     render_regression_diff,
+    render_remediation_report,
     render_sandbox_preflight,
     render_sandbox_result,
     render_security_scan,
@@ -131,6 +140,11 @@ agents_app = typer.Typer(
     help="Phase 9 AI Multi-Agent Orchestration: 13 specialized agents over LangGraph StateGraph with hallucination checks.",
     no_args_is_help=True,
 )
+remediate_app = typer.Typer(
+    name="remediate",
+    help="Phase 10 Remediation Engine: diff patches, human approval gates, QA regression rollback, and re-verification.",
+    no_args_is_help=True,
+)
 app.add_typer(sandbox_app, name="sandbox")
 app.add_typer(test_app, name="test")
 app.add_typer(security_app, name="security")
@@ -140,6 +154,7 @@ app.add_typer(perf_app, name="perf")
 app.add_typer(infra_app, name="infra")
 app.add_typer(obs_app, name="obs")
 app.add_typer(agents_app, name="agents")
+app.add_typer(remediate_app, name="remediate")
 console = Console()
 
 
@@ -831,6 +846,118 @@ def agents_run_cmd(
         mermaid_out.parent.mkdir(parents=True, exist_ok=True)
         mermaid_out.write_text(report.mermaid_workflow + "\n", encoding="utf-8")
         console.print(f"[green]Saved LangGraph Mermaid diagram to {mermaid_out}[/green]")
+
+
+@remediate_app.command("plan")
+def remediate_plan_cmd(
+    target: Path = typer.Argument(..., help="Path to local project directory to preview patches for."),
+    show_diffs: bool = typer.Option(False, "--show-diffs", help="Print unified diffs for every proposed patch."),
+    all_phases: bool = typer.Option(False, "--all-phases", help="Enable all Phase 3-8 checks during remediation discovery."),
+    functional: bool = typer.Option(False, "--functional", help="Enable Phase 3 functional checks."),
+    security: bool = typer.Option(False, "--security", help="Enable Phase 4 security & auth checks."),
+    arch_db: bool = typer.Option(False, "--arch-db", help="Enable Phase 5 architecture & database checks."),
+    performance: bool = typer.Option(False, "--performance", help="Enable Phase 6 caching & scaling checks."),
+    devops: bool = typer.Option(False, "--devops", help="Enable Phase 7 hosting & CI/CD checks."),
+    observability: bool = typer.Option(False, "--observability", help="Enable Phase 8 observability checks."),
+    json_out: Optional[Path] = typer.Option(None, "--json", "-j", help="Save RemediationSessionReport JSON."),
+) -> None:
+    """Dry-run remediation planner: propose unified-diff patches without modifying any files."""
+    engine = RemediationEngine(
+        enable_functional=all_phases or functional,
+        enable_security=all_phases or security,
+        enable_arch_db=all_phases or arch_db,
+        enable_performance=all_phases or performance,
+        enable_devops=all_phases or devops,
+        enable_observability=all_phases or observability,
+    )
+    report = engine.plan_patches(target)
+    render_remediation_report(report, console, show_diffs=show_diffs)
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[green]Saved remediation plan JSON to {json_out}[/green]")
+
+
+@remediate_app.command("apply")
+def remediate_apply_cmd(
+    target: Path = typer.Argument(..., help="Path to writable local project directory."),
+    approve_all: bool = typer.Option(
+        False, "--approve-all", help="Explicitly approve all proposed patches without per-patch prompts."
+    ),
+    approve: Optional[list[str]] = typer.Option(
+        None,
+        "--approve",
+        "-a",
+        help="Approve specific rule IDs (e.g. SEC-004) or finding IDs (repeatable).",
+    ),
+    interactive: bool = typer.Option(
+        False, "--interactive", "-i", help="Review each unified diff interactively and approve/reject."
+    ),
+    reviewer: str = typer.Option("human", "--reviewer", help="Reviewer name recorded on approval records."),
+    no_regression_tests: bool = typer.Option(
+        False, "--no-regression-tests", help="Skip pytest regression checks after each patch."
+    ),
+    show_diffs: bool = typer.Option(False, "--show-diffs", help="Print unified diffs in the final report."),
+    all_phases: bool = typer.Option(False, "--all-phases", help="Enable all Phase 3-8 checks for audit and re-verification."),
+    functional: bool = typer.Option(False, "--functional", help="Enable Phase 3 functional checks."),
+    security: bool = typer.Option(False, "--security", help="Enable Phase 4 security & auth checks."),
+    arch_db: bool = typer.Option(False, "--arch-db", help="Enable Phase 5 architecture & database checks."),
+    performance: bool = typer.Option(False, "--performance", help="Enable Phase 6 caching & scaling checks."),
+    devops: bool = typer.Option(False, "--devops", help="Enable Phase 7 hosting & CI/CD checks."),
+    observability: bool = typer.Option(False, "--observability", help="Enable Phase 8 observability checks."),
+    json_out: Optional[Path] = typer.Option(None, "--json", "-j", help="Save RemediationSessionReport JSON."),
+) -> None:
+    """Apply human-approved patches with QA regression rollback and Security/Layer re-verification."""
+    approved_rules: set[str] = set()
+    approved_finding_ids: set[str] = set()
+    for token in approve or []:
+        if token.upper().startswith("FND-"):
+            approved_finding_ids.add(token)
+        else:
+            approved_rules.add(token)
+
+    def _interactive_approver(patch: GeneratedPatch) -> PatchApprovalRecord:
+        diff_body = "\n".join(e.unified_diff for e in patch.edits if e.unified_diff).strip()
+        console.print(
+            Panel(
+                Text(diff_body or "(no diff)"),
+                title=f"Review {patch.patch_id} | {patch.rule_id} ({patch.severity.value.upper()}) - {patch.summary}",
+                border_style="yellow",
+            )
+        )
+        ok = typer.confirm(f"Approve and apply {patch.patch_id} ({patch.rule_id})?", default=False)
+        return PatchApprovalRecord(
+            patch_id=patch.patch_id,
+            finding_id=patch.finding_id,
+            rule_id=patch.rule_id,
+            status=ApprovalStatus.APPROVED if ok else ApprovalStatus.REJECTED,
+            reviewer=reviewer,
+            reason="Approved interactively by human reviewer." if ok else "Rejected interactively by human reviewer.",
+        )
+
+    engine = RemediationEngine(
+        enable_functional=all_phases or functional,
+        enable_security=all_phases or security,
+        enable_arch_db=all_phases or arch_db,
+        enable_performance=all_phases or performance,
+        enable_devops=all_phases or devops,
+        enable_observability=all_phases or observability,
+    )
+    report = engine.run_session(
+        target,
+        dry_run=False,
+        approve_all=approve_all,
+        approved_rules=approved_rules or None,
+        approved_finding_ids=approved_finding_ids or None,
+        approver=_interactive_approver if interactive else None,
+        run_regression_tests=not no_regression_tests,
+        reviewer=reviewer,
+    )
+    render_remediation_report(report, console, show_diffs=show_diffs)
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[green]Saved remediation report JSON to {json_out}[/green]")
 
 
 if __name__ == "__main__":

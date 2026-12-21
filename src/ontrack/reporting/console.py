@@ -29,6 +29,11 @@ from ontrack.performance.models import (
     LoadTestReport,
     ScalingConfigAuditResult,
 )
+from ontrack.remediation.models import (
+    ApprovalStatus,
+    PatchVerificationStatus,
+    RemediationSessionReport,
+)
 from ontrack.sandbox.models import (
     ExecutionStatus,
     SandboxExecutionResult,
@@ -1162,4 +1167,103 @@ def render_multi_agent_report(report: MultiAgentRunReport, console: Console) -> 
                 prop.verification_commands[0] if prop.verification_commands else "-",
             )
         console.print(r_tbl)
+
+
+_PATCH_STATUS_STYLE: dict[PatchVerificationStatus, str] = {
+    PatchVerificationStatus.PROPOSED: "cyan",
+    PatchVerificationStatus.AWAITING_APPROVAL: "bold yellow",
+    PatchVerificationStatus.REJECTED: "dim",
+    PatchVerificationStatus.VERIFIED_FIXED: "bold green",
+    PatchVerificationStatus.REGRESSION_ROLLED_BACK: "bold red",
+    PatchVerificationStatus.FIX_INCOMPLETE: "bold magenta",
+    PatchVerificationStatus.APPLY_FAILED: "bold red",
+}
+
+
+def render_remediation_report(
+    report: RemediationSessionReport,
+    console: Console,
+    *,
+    show_diffs: bool = False,
+) -> None:
+    """Render Phase 10 Remediation Engine session report, approval outcomes, and optional unified diffs."""
+    mode_badge = (
+        "[bold yellow]DRY-RUN PREVIEW (no files modified)[/bold yellow]"
+        if report.dry_run
+        else "[bold cyan]APPROVAL-GATED APPLY & VERIFY[/bold cyan]"
+    )
+    header = (
+        f"[bold]Session ID:[/bold] {report.session_id} | [bold]Project:[/bold] {report.project_name}\n"
+        f"[bold]Mode:[/bold] {mode_badge}\n"
+        f"[bold]Findings:[/bold] {report.findings_before} -> {report.findings_after} "
+        f"(net resolved: [bold green]{report.net_findings_resolved}[/bold green])\n"
+        f"[bold]Patches:[/bold] proposed={report.patches_proposed} | "
+        f"approved={report.patches_approved} | rejected={report.patches_rejected}\n"
+        f"[bold]Verification:[/bold] verified_fixed={report.patches_verified_fixed} | "
+        f"rolled_back={report.patches_rolled_back} | incomplete={report.patches_incomplete} | "
+        f"success_rate=[bold]{report.patch_success_rate_pct:.1f}%[/bold]"
+    )
+    border = (
+        "yellow"
+        if report.dry_run
+        else ("green" if report.patches_rolled_back == 0 and report.patches_incomplete == 0 else "red")
+    )
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 10 Remediation Engine Report",
+            border_style=border,
+        )
+    )
+
+    if report.outcomes:
+        tbl = Table(title="Patch Approval, QA Regression & Re-Verification Outcomes", show_lines=True)
+        tbl.add_column("Patch ID", style="cyan", overflow="fold")
+        tbl.add_column("Rule", style="bold", overflow="fold")
+        tbl.add_column("Layer", overflow="fold")
+        tbl.add_column("Approval")
+        tbl.add_column("Verification Status", overflow="fold")
+        tbl.add_column("QA Reg")
+        tbl.add_column("Re-Ver")
+        tbl.add_column("Details", overflow="fold")
+        for out in report.outcomes:
+            app_style = (
+                "bold green"
+                if out.approval.status == ApprovalStatus.APPROVED
+                else ("yellow" if out.approval.status == ApprovalStatus.PENDING else "dim")
+            )
+            st_style = _PATCH_STATUS_STYLE.get(out.status, "white")
+            qa_txt = (
+                Text("REGRESSED", style="bold red")
+                if out.regression_detected
+                else (Text("PASS", style="green") if out.regression_tests_run else Text("-", style="dim"))
+            )
+            rv_txt = (
+                Text("RESOLVED", style="bold green")
+                if out.finding_resolved
+                else (Text("FAILED", style="bold red") if out.security_reverified else Text("-", style="dim"))
+            )
+            tbl.add_row(
+                out.patch_id,
+                out.rule_id,
+                out.layer.value,
+                Text(out.approval.status.value.upper(), style=app_style),
+                Text(out.status.value.upper(), style=st_style),
+                qa_txt,
+                rv_txt,
+                out.detail,
+            )
+        console.print(tbl)
+
+    if show_diffs and report.patches:
+        for patch in report.patches:
+            diff_chunks = [edit.unified_diff for edit in patch.edits if edit.unified_diff]
+            diff_body = "\n".join(diff_chunks).strip() or "(empty diff)"
+            console.print(
+                Panel(
+                    Text(diff_body),
+                    title=f"{patch.patch_id} | {patch.rule_id} - {patch.summary}",
+                    border_style="cyan",
+                )
+            )
 
