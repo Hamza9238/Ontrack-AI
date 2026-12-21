@@ -17,6 +17,10 @@ from ontrack.architecture.design import DesignConsistencyAnalyzer
 from ontrack.benchmark import evaluate_benchmark
 from ontrack.database.analyzer import DatabaseAnalyzer
 from ontrack.database.checks import get_phase5_checks
+from ontrack.devops.checks import get_phase7_checks
+from ontrack.devops.cicd import CicdGovernanceAuditor
+from ontrack.devops.infra import InfraDeploymentAuditor
+from ontrack.devops.models import CloudSnapshot, GitHubGovernanceSnapshot
 from ontrack.discovery.ingest import open_project_source
 from ontrack.discovery.scanner import discover_project
 from ontrack.orchestrator.checks.static_baseline import get_default_checks
@@ -33,9 +37,11 @@ from ontrack.reporting.console import (
     render_dast_report,
     render_database_audit,
     render_design_consistency,
+    render_devops_audit,
     render_discovery_report,
     render_execution_plan,
     render_frontend_audit,
+    render_hosting_audit,
     render_layer_catalog,
     render_load_test_report,
     render_regression_diff,
@@ -100,12 +106,18 @@ perf_app = typer.Typer(
     help="Phase 6 Performance & Scaling Engine: load/stress/spike/soak benchmarking, caching/CDN isolation, and bottleneck analysis.",
     no_args_is_help=True,
 )
+infra_app = typer.Typer(
+    name="infra",
+    help="Phase 7 Infrastructure & DevOps Engine: Docker/IaC/Env/Rollback/Cloud audits and CI/CD & Git governance.",
+    no_args_is_help=True,
+)
 app.add_typer(sandbox_app, name="sandbox")
 app.add_typer(test_app, name="test")
 app.add_typer(security_app, name="security")
 app.add_typer(arch_app, name="arch")
 app.add_typer(db_app, name="db")
 app.add_typer(perf_app, name="perf")
+app.add_typer(infra_app, name="infra")
 console = Console()
 
 
@@ -114,6 +126,20 @@ def _load_auth_policy(policy_path: Path | None) -> AuthTestPolicy | None:
         return None
     return AuthTestPolicy.model_validate(
         json.loads(policy_path.read_text(encoding="utf-8"))
+    )
+
+
+def _load_cloud_snapshot(path: Path | None) -> CloudSnapshot | None:
+    if path is None:
+        return None
+    return CloudSnapshot.model_validate(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _load_github_snapshot(path: Path | None) -> GitHubGovernanceSnapshot | None:
+    if path is None:
+        return None
+    return GitHubGovernanceSnapshot.model_validate(
+        json.loads(path.read_text(encoding="utf-8"))
     )
 
 
@@ -163,6 +189,9 @@ def plan_cmd(
     performance: bool = typer.Option(
         False, "--performance", help="Include Phase 6 caching/CDN and load/stress/spike/soak scaling checks."
     ),
+    devops: bool = typer.Option(
+        False, "--devops", help="Include Phase 7 hosting/IaC/rollback/cloud and CI/CD governance checks."
+    ),
 ) -> None:
     """Generate the Central Orchestrator's tailored 14-layer execution plan for a project."""
     discovery = discover_project(target)
@@ -177,6 +206,8 @@ def plan_cmd(
         checks.extend(get_phase5_checks())
     if performance:
         checks.extend(get_phase6_checks())
+    if devops:
+        checks.extend(get_phase7_checks())
     planner = ExecutionPlanner(checks)
     execution_plan = planner.build_plan(discovery.profile)
     render_execution_plan(execution_plan, console)
@@ -210,6 +241,11 @@ def audit_cmd(
         "--performance",
         help="Enable Phase 6 caching/CDN isolation and load/stress/spike/soak scaling checks.",
     ),
+    devops: bool = typer.Option(
+        False,
+        "--devops",
+        help="Enable Phase 7 hosting/IaC/rollback/cloud and CI/CD governance checks.",
+    ),
     api_url: Optional[str] = typer.Option(
         None, "--api-url", help="Optional live base URL for API/DAST/Auth testing (e.g. http://localhost:8000)."
     ),
@@ -221,6 +257,12 @@ def audit_cmd(
     ),
     auth_policy: Optional[Path] = typer.Option(
         None, "--auth-policy", help="Optional JSON file describing AuthTestPolicy for RBAC/IDOR/login verification."
+    ),
+    cloud_snapshot: Optional[Path] = typer.Option(
+        None, "--cloud-snapshot", help="Optional JSON file containing a read-only CloudSnapshot for Layer 7."
+    ),
+    github_snapshot: Optional[Path] = typer.Option(
+        None, "--github-snapshot", help="Optional JSON file containing a read-only GitHubGovernanceSnapshot for Layer 8."
     ),
     flakiness_runs: int = typer.Option(
         1, "--flakiness-runs", min=1, max=10, help="Repeat test suite N times to detect flaky tests."
@@ -248,11 +290,14 @@ def audit_cmd(
         enable_security=security,
         enable_arch_db=arch_db,
         enable_performance=performance,
+        enable_devops=devops,
         artifacts_dir=artifacts_dir,
         api_url=api_url,
         asgi_app=asgi_app,
         frontend_url=frontend_url,
         auth_policy=_load_auth_policy(auth_policy),
+        cloud_snapshot=_load_cloud_snapshot(cloud_snapshot),
+        github_snapshot=_load_github_snapshot(github_snapshot),
         flakiness_runs=flakiness_runs,
         min_coverage_pct=min_coverage,
     )
@@ -598,6 +643,50 @@ def perf_load_cmd(
                 base_requests=requests,
             )
     render_load_test_report(report, config_audit, console)
+
+
+@infra_app.command("hosting")
+def infra_hosting_cmd(
+    target: str = typer.Argument(..., help="Path to local project directory."),
+    api_url: Optional[str] = typer.Option(None, "--api-url", help="Optional live base URL for health/restart check."),
+    asgi_app: Optional[str] = typer.Option(None, "--asgi-app", help="Optional ASGI module:attr for restart simulation."),
+    cloud_snapshot: Optional[Path] = typer.Option(
+        None, "--cloud-snapshot", help="Optional read-only CloudSnapshot JSON for cloud posture verification."
+    ),
+) -> None:
+    """Audit Docker, IaC, env vars, rollback/restart resilience, and read-only cloud configuration (Layer 7)."""
+    with open_project_source(target) as workspace:
+        result = InfraDeploymentAuditor().audit(
+            workspace.root_path,
+            api_url=api_url,
+            asgi_app=asgi_app,
+            cloud_snapshot=_load_cloud_snapshot(cloud_snapshot),
+        )
+    render_hosting_audit(result, console)
+
+
+@infra_app.command("cicd")
+def infra_cicd_cmd(
+    target: str = typer.Argument(..., help="Path to local project directory."),
+    github_snapshot: Optional[Path] = typer.Option(
+        None, "--github-snapshot", help="Optional read-only GitHubGovernanceSnapshot JSON."
+    ),
+    github_repo: Optional[str] = typer.Option(
+        None, "--github-repo", help="Optional GitHub repo 'owner/name' for live read-only branch-protection audit."
+    ),
+    github_token: Optional[str] = typer.Option(
+        None, "--github-token", envvar="GITHUB_TOKEN", help="Optional read-only GitHub token."
+    ),
+) -> None:
+    """Audit CI/CD workflows, lockfile reproducibility, Git history hygiene, and branch protection (Layer 8)."""
+    with open_project_source(target) as workspace:
+        result = CicdGovernanceAuditor().audit(
+            workspace.root_path,
+            github_snapshot=_load_github_snapshot(github_snapshot),
+            github_repo=github_repo,
+            github_token=github_token,
+        )
+    render_devops_audit(result, console)
 
 
 if __name__ == "__main__":

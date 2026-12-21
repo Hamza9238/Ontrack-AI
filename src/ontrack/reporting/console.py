@@ -12,6 +12,7 @@ from ontrack.architecture.models import (
     DesignConsistencyResult,
 )
 from ontrack.database.models import DatabaseAuditResult
+from ontrack.devops.models import DevOpsAuditResult, HostingAuditResult
 from ontrack.domain.discovery import ProjectStructureReport
 from ontrack.domain.layers import AGENT_REGISTRY, LAYER_CATALOG
 from ontrack.domain.models import (
@@ -928,4 +929,76 @@ def render_load_test_report(
             loc = f"{b.file_path}:{b.line}" if b.file_path and b.line else (b.file_path or report.endpoint)
             b_tbl.add_row(b.rule_id, b.severity.upper(), b.category, b.title, loc)
         console.print(b_tbl)
+
+
+def render_hosting_audit(result: HostingAuditResult, console: Console) -> None:
+    """Render Phase 7 Hosting, IaC, Env-Vars, Rollback & Cloud Integration Report (Layer 7)."""
+    rb = result.rollback
+    cl = result.cloud
+    header = (
+        f"[bold]Project:[/bold] {result.project_name}\n"
+        f"[bold]Infra/IaC Files Audited:[/bold] {result.files_audited}\n"
+        f"[bold]Env Vars:[/bold] {len(result.env_audit.referenced_in_code)} referenced | "
+        f"{len(result.env_audit.declared_in_configs)} declared | "
+        f"{len(result.env_audit.undocumented_vars)} undocumented\n"
+        f"[bold]Rollback Configured:[/bold] {'yes' if rb.has_rollback_procedure else 'no'} | "
+        f"[bold]Restart Sim:[/bold] {'passed ' + str(rb.restart_cycles_passed) + ' cycle(s) (' + (rb.health_endpoint or '-') + ')' if rb.restart_simulation_executed else 'skipped'}\n"
+        f"[bold]Read-Only Cloud Connected:[/bold] {'yes (' + (cl.provider or '') + ')' if cl.connected else 'no'}\n"
+        f"[bold]Issues Found:[/bold] {len(result.issues)}"
+    )
+    if cl.skip_reason:
+        header += f"\n[bold yellow]Cloud Note:[/bold yellow] {cl.skip_reason}"
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 7 Hosting & Cloud Audit (Layer 7)",
+            border_style="red" if result.issues else "green",
+        )
+    )
+    if result.issues:
+        tbl = Table(title="Hosting, IaC, Rollback & Cloud Findings", show_lines=True)
+        tbl.add_column("Rule", style="cyan")
+        tbl.add_column("Severity")
+        tbl.add_column("Category", style="magenta")
+        tbl.add_column("Title", style="bold")
+        tbl.add_column("Location")
+        for iss in result.issues:
+            loc = f"{iss.file_path}:{iss.line}" if iss.file_path and iss.line else (iss.file_path or "-")
+            tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, loc)
+        console.print(tbl)
+
+
+def render_devops_audit(result: DevOpsAuditResult, console: Console) -> None:
+    """Render Phase 7 CI/CD Pipelines, Build Reproducibility & Git Governance Report (Layer 8)."""
+    gh = result.git_hygiene
+    header = (
+        f"[bold]Project:[/bold] {result.project_name}\n"
+        f"[bold]Workflows Audited:[/bold] {len(result.workflows_audited)} | "
+        f"[bold]Lockfiles:[/bold] {len(gh.lockfiles_found)}\n"
+        f"[bold]Git Repo:[/bold] {'yes' if gh.is_git_repo else 'no'} "
+        f"(commits={gh.commit_count}, .gitignore={'yes' if gh.has_gitignore else 'no'}, "
+        f"CODEOWNERS={'yes' if gh.has_codeowners else 'no'}, history_secrets={len(gh.sensitive_files_in_history)})\n"
+        f"[bold]Remote Branch Protection Verified:[/bold] {'yes' if result.external_governance_verified else 'no'}\n"
+        f"[bold]Issues Found:[/bold] {len(result.issues)}"
+    )
+    if result.external_skip_reason:
+        header += f"\n[bold yellow]Governance Note:[/bold yellow] {result.external_skip_reason}"
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 7 CI/CD & Version Control Audit (Layer 8)",
+            border_style="red" if result.issues else "green",
+        )
+    )
+    if result.issues:
+        tbl = Table(title="CI/CD & Version Control Findings", show_lines=True)
+        tbl.add_column("Rule", style="cyan")
+        tbl.add_column("Severity")
+        tbl.add_column("Category", style="magenta")
+        tbl.add_column("Title", style="bold")
+        tbl.add_column("Location")
+        for iss in result.issues:
+            loc = f"{iss.file_path}:{iss.line}" if iss.file_path and iss.line else (iss.file_path or "-")
+            tbl.add_row(iss.rule_id, iss.severity.upper(), iss.category, iss.title, loc)
+        console.print(tbl)
 

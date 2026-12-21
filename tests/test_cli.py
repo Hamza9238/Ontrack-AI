@@ -166,6 +166,23 @@ def test_cli_phase6_perf_commands() -> None:
     assert "Caching & CDN Report" in cache_res.stdout
 
 
+def test_cli_phase7_infra_commands() -> None:
+    host_res = runner.invoke(
+        app, ["infra", "hosting", str(BENCHMARK_DIR)], env={"COLUMNS": "180"}
+    )
+    assert host_res.exit_code == 0
+    assert "Hosting & Cloud Audit" in host_res.stdout
+    assert "INFRA-006" in host_res.stdout
+
+    cicd_res = runner.invoke(
+        app, ["infra", "cicd", str(BENCHMARK_DIR)], env={"COLUMNS": "180"}
+    )
+    assert cicd_res.exit_code == 0
+    assert "CI/CD & Version Control Audit" in cicd_res.stdout
+    assert "CICD-007" in cicd_res.stdout
+
+
+
 
 
 
