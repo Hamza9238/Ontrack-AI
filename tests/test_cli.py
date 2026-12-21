@@ -198,6 +198,35 @@ def test_cli_phase8_observability_commands() -> None:
     assert "MON-002" in mon_res.stdout
 
 
+def test_cli_phase9_agents_commands(tmp_path: Path) -> None:
+    list_res = runner.invoke(app, ["agents", "list"], env={"COLUMNS": "180"})
+    assert list_res.exit_code == 0
+    assert "Architecture Agent" in list_res.stdout
+    assert "Remediation Agent" in list_res.stdout
+
+    json_file = tmp_path / "agents.json"
+    mmd_file = tmp_path / "workflow.mmd"
+    run_res = runner.invoke(
+        app,
+        [
+            "agents",
+            "run",
+            str(BENCHMARK_DIR),
+            "--json",
+            str(json_file),
+            "--mermaid-out",
+            str(mmd_file),
+        ],
+        env={"COLUMNS": "180"},
+    )
+    assert run_res.exit_code == 0
+    assert "Multi-Agent Orchestration Summary" in run_res.stdout
+    assert "GROUNDED (PASS)" in run_res.stdout
+    assert json_file.exists()
+    assert mmd_file.exists()
+
+
+
 
 
 
