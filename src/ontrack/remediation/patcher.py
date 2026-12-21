@@ -120,7 +120,7 @@ class PatchGenerator:
     def _patch_sql_injection(self, content: str, finding: Finding) -> tuple[str, str]:
         # Convert execute(f"SELECT ... '{var}'") into parameterized execute("SELECT ... :var", {"var": var})
         pattern = re.compile(
-            r"""(\.execute\(\s*)f(["'])([^"']*?)'?\{([A-Za-z_][A-Za-z0-9_]*)\}'?([^"']*?)\2(\s*\))"""
+            r"""(\.execute\(\s*)f(["'])((?:(?!\2).)*?)'?\{([A-Za-z_][A-Za-z0-9_]*)\}'?((?:(?!\2).)*?)\2(\s*\))"""
         )
 
         def repl(m: re.Match[str]) -> str:
@@ -132,7 +132,7 @@ class PatchGenerator:
 
     def _patch_weak_password_hash(self, content: str, finding: Finding) -> tuple[str, str]:
         pattern = re.compile(
-            r"""hashlib\.(?:md5|sha1)\(([^)]+)\)\.hexdigest\(\)"""
+            r"""hashlib\.(?:md5|sha1)\(((?:[^()]+|\([^()]*\))+)\)\.hexdigest\(\)"""
         )
 
         def repl(m: re.Match[str]) -> str:
