@@ -11,7 +11,7 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
 3. **No Single Numerical Release Score**: Production readiness (`READY`, `CONDITIONAL`, `NEEDS_VERIFICATION`, `BLOCKED`) is determined by structured release gates and blockers — a fast frontend never masks a critical authentication vulnerability.
 4. **Self-Testing Benchmark Harness**: Built-in deliberately flawed sample applications (`benchmarks/vulnerable_shop/`) measure recall, precision, severity accuracy, and determinism across repeated runs.
 
-## Current Status — Phases 1–7 Implemented
+## Current Status — Phases 1–8 Implemented (All 14 Engineering Layers Active!)
 
 - **Phase 1 — Discovery & 14-Layer Foundation** (`src/ontrack/domain/`, `discovery/`, `orchestrator/`): 14 engineering layers, 13 specialized agent roles, multi-source ingestion (local, `.zip`, Git), language/framework/dependency discovery, baseline static checks, and self-testing benchmark (`benchmarks/vulnerable_shop/`).
 - **Phase 2 — Secure Execution Engine** (`src/ontrack/sandbox/`): Hardened Docker sandbox (`--cap-drop=ALL`, `--read-only`, `--network=none` / `--internal` bridge, CPU/memory/PID limits, forced timeout kill, SHA-256 `ArtifactStore`).
@@ -19,10 +19,10 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
 - **Phase 4 — Security & Authentication** (`src/ontrack/security/`): AST SAST, Shannon-entropy secret scanner, offline CVE + pip-audit/trivy dependency auditor, Container/K8s/Terraform/.env config auditor, DAST scanner, and JWT/RBAC/IDOR dynamic test engine.
 - **Phase 5 — Database & Architecture** (`src/ontrack/architecture/`, `src/ontrack/database/`): System design requirements consistency, NetworkX dependency graph & Ca/Ce coupling + Mermaid export, SQLAlchemy/SQL schema & index audits, N+1 detection, SQLite `EXPLAIN QUERY PLAN` benchmarks, and backup/restore roundtrip simulation.
 - **Phase 6 — Performance & Scaling** (`src/ontrack/performance/`): Caching/CDN TTL & cross-user isolation probes, concurrent Baseline/Load/Stress/Spike/Soak benchmarking with p50/p95/p99 & `tracemalloc` telemetry, and async blocking-I/O / DB pool / scaling checks.
-- **Phase 7 — Infrastructure & DevOps** (`src/ontrack/devops/`):
-  - **Hosting, IaC & Rollback Audits** (`InfraDeploymentAuditor`, `DeploymentRollbackVerifier`): `.dockerignore` & remote `ADD` checks, code-vs-config env-var cross-checking, Kubernetes readiness/liveness probes & PDBs, Terraform remote backend checks, rollback strategy auditing, and simulated ASGI restart/health cycles.
-  - **Authorized Read-Only Cloud Integration** (`CloudConfigInspector`): evaluates IAM least privilege, public buckets, DB encryption, Multi-AZ, backups, and secret managers from authorized snapshots without faking cloud verification from local files.
-  - **CI/CD & Git Governance** (`CicdGovernanceAuditor`): unpinned GitHub Actions, `GITHUB_TOKEN` least privilege, expression injection (`${{ github.event.* }}`), production environment approvals, lockfile reproducibility + compile verification, Git commit history secret-file detection, and GitHub branch protection inspection.
+- **Phase 7 — Infrastructure & DevOps** (`src/ontrack/devops/`): Hosting/IaC/env-var/K8s/Terraform audits, rollback & restart simulation, read-only cloud & GitHub branch-protection governance, CI/CD security & Git history secret checks.
+- **Phase 8 — Observability** (`src/ontrack/observability/`):
+  - **Error Tracking & Logs** (`LogObservabilityAnalyzer`, `RuntimeLogVerifier`): AST PII/credential logging detection, bare `print()` & unlogged exception checks, structured JSON logging & request-ID correlation checks, plus live `logging.Handler` runtime probing for 5xx stack-trace leakage and silent failures.
+  - **Monitoring, Alerts & Distributed Tracing** (`MonitoringAlertsAnalyzer`): Prometheus `/metrics` exposition probing, golden-signal alert coverage (CPU/memory, 5xx errors, latency, availability), Alertmanager receiver verification, PromQL threshold normal-vs-breach simulation, OpenTelemetry tracing checks, and authorized `AlertDeliverySnapshot` verification.
 
 ## Quickstart
 
@@ -32,7 +32,7 @@ $env:PYTHONPATH = "src"
 # Phase 1: Discovery & 14-layer planning
 python -m ontrack.cli layers
 python -m ontrack.cli discover benchmarks/vulnerable_shop
-python -m ontrack.cli plan benchmarks/vulnerable_shop --sandbox --functional --security --arch-db --performance --devops
+python -m ontrack.cli plan benchmarks/vulnerable_shop --sandbox --functional --security --arch-db --performance --devops --observability
 
 # Phase 2: Docker sandbox preflight & isolated execution
 python -m ontrack.cli sandbox check
@@ -62,8 +62,12 @@ python -m ontrack.cli perf load benchmarks/vulnerable_shop --endpoint /health --
 python -m ontrack.cli infra hosting benchmarks/vulnerable_shop
 python -m ontrack.cli infra cicd benchmarks/vulnerable_shop
 
-# Unified 14-layer audit (combine --functional, --security, --arch-db, --performance, --devops, --sandbox)
-python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --arch-db --performance --devops --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
+# Phase 8: Observability (Error Tracking/Logs, Metrics, Alert Simulation & Tracing)
+python -m ontrack.cli obs logs benchmarks/vulnerable_shop
+python -m ontrack.cli obs monitoring benchmarks/vulnerable_shop
+
+# Unified 14-layer audit across all verification engines
+python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --arch-db --performance --devops --observability --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
 
 # Self-evaluation benchmark & test suite
 python -m ontrack.cli benchmark benchmarks/vulnerable_shop
@@ -79,7 +83,7 @@ pytest
 - [x] **Phase 5** — Database & Architecture (ORM/SQL schema & index audits, N+1 detection, SQLite EXPLAIN benchmarks, backup/restore simulation, Ca/Ce coupling & Mermaid graphs, design consistency)
 - [x] **Phase 6** — Performance & Scaling (load/stress/spike/soak benchmarking with p50/p95/p99 & memory telemetry, Redis/HTTP cache isolation & CDN compression, bottleneck detection)
 - [x] **Phase 7** — Infrastructure & DevOps (Docker/IaC/env-var/K8s/Terraform audits, restart & rollback simulation, read-only cloud & GitHub branch-protection governance, CI/CD security & Git history)
-- [ ] **Phase 8** — Observability (structured logging runtime checks, Prometheus/Alertmanager simulation, OpenTelemetry)
+- [x] **Phase 8** — Observability (error/log PII & correlation analysis, runtime 5xx log capture, Prometheus `/metrics` & golden-signal alert simulation, OpenTelemetry tracing, alert delivery verification)
 - [ ] **Phase 9** — AI multi-agent orchestration (LangGraph workflows, Review Agent, hallucination checks)
 - [ ] **Phase 10** — Remediation engine (AI patches, human approval, regression & security re-verification)
 - [ ] **Phase 11** — Web dashboard (Next.js + FastAPI + PostgreSQL + Redis/Celery)
