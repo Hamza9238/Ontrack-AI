@@ -1,0 +1,141 @@
+import type {
+  AIInterpretation,
+  EvidenceRecord,
+  Project,
+  RemediationSession,
+  ScanDetail,
+  ScanSummary,
+  TokenBundle,
+  User,
+} from "@/types/ontrack";
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_ONTRACK_API_URL || "http://127.0.0.1:8000";
+
+const TOKEN_KEY = "ontrack_access_token";
+
+export function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export function setStoredToken(token: string | null): void {
+  if (typeof window === "undefined") return;
+  if (token) {
+    window.localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    window.localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers = new Headers(init.headers);
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (!res.ok) {
+    let message = res.statusText;
+    try {
+      const body = (await res.json()) as { detail?: string };
+      if (body.detail) message = body.detail;
+    } catch {
+      // keep statusText fallback
+    }
+    throw new Error(message);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+export const ontrackApi = {
+  register(payload: { email: string; password: string; full_name: string }) {
+    return request<TokenBundle>("/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  login(payload: { email: string; password: string }) {
+    return request<TokenBundle>("/api/v1/auth/login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  logout() {
+    return request<{ status: string }>("/api/v1/auth/logout", { method: "POST" });
+  },
+  me() {
+    return request<User>("/api/v1/auth/me");
+  },
+  listProjects() {
+    return request<Project[]>("/api/v1/projects");
+  },
+  getProject(projectId: string) {
+    return request<Project>(`/api/v1/projects/${projectId}`);
+  },
+  createProject(payload: {
+    name: string;
+    source_type: "local" | "git" | "zip";
+    source_uri: string;
+    description?: string;
+  }) {
+    return request<Project>("/api/v1/projects", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  triggerScan(
+    projectId: string,
+    payload: {
+      mode?: "standard" | "multi_agent";
+      all_phases?: boolean;
+      run_async?: boolean;
+    } = {},
+  ) {
+    return request<ScanSummary>(`/api/v1/projects/${projectId}/scans`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  listScans(projectId: string) {
+    return request<ScanSummary[]>(`/api/v1/projects/${projectId}/scans`);
+  },
+  getScanDetail(scanId: string) {
+    return request<ScanDetail>(`/api/v1/scans/${scanId}`);
+  },
+  getScanEvidence(scanId: string) {
+    return request<EvidenceRecord[]>(`/api/v1/scans/${scanId}/evidence`);
+  },
+  getScanAiInterpretations(scanId: string) {
+    return request<AIInterpretation[]>(
+      `/api/v1/scans/${scanId}/ai-interpretations`,
+    );
+  },
+  planRemediation(projectId: string, allPhases = false) {
+    return request<RemediationSession>(
+      `/api/v1/projects/${projectId}/remediation/plan`,
+      { method: "POST", body: JSON.stringify({ all_phases: allPhases }) },
+    );
+  },
+  applyRemediation(
+    projectId: string,
+    approvedRules: string[],
+    runRegressionTests = true,
+  ) {
+    return request<RemediationSession>(
+      `/api/v1/projects/${projectId}/remediation/apply`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          approved_rules: approvedRules,
+          run_regression_tests: runRegressionTests,
+        }),
+      },
+    );
+  },
+};

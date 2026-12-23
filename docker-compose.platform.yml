@@ -1,0 +1,90 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ontrack
+      POSTGRES_USER: ontrack
+      POSTGRES_PASSWORD: ${ONTRACK_DB_PASSWORD:?Set ONTRACK_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ontrack -d ontrack"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: "1G"
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: "256M"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      ONTRACK_DATABASE_URL: postgresql+psycopg://ontrack:${ONTRACK_DB_PASSWORD:?Set ONTRACK_DB_PASSWORD}@postgres:5432/ontrack
+      ONTRACK_REDIS_URL: redis://redis:6379/0
+      ONTRACK_CELERY_ENABLED: "true"
+      ONTRACK_JWT_SECRET: ${ONTRACK_JWT_SECRET:?Set ONTRACK_JWT_SECRET}
+      ONTRACK_ALLOWED_ORIGINS: http://localhost:3000
+    ports:
+      - "8000:8000"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: "1G"
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    command: ["celery", "-A", "ontrack.web.tasks:celery_app", "worker", "--loglevel=info"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      ONTRACK_DATABASE_URL: postgresql+psycopg://ontrack:${ONTRACK_DB_PASSWORD:?Set ONTRACK_DB_PASSWORD}@postgres:5432/ontrack
+      ONTRACK_REDIS_URL: redis://redis:6379/0
+      ONTRACK_CELERY_ENABLED: "true"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: "1G"
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    depends_on:
+      - api
+    environment:
+      NEXT_PUBLIC_ONTRACK_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: "512M"
