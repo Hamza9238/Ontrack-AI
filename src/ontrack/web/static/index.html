@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OnTrack AI — 14-Layer Engineering Audit & Production Readiness Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --pass: #22c55e;
+      --fail: #ef4444;
+      --partial: #f59e0b;
+      --untested: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; background: var(--surface); border-bottom: 1px solid var(--border); }
+    .brand { font-weight: 700; font-size: 1.15rem; color: var(--accent); }
+    main { max-width: 1320px; margin: 0 auto; padding: 1.5rem; display: grid; gap: 1.25rem; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
+    .layer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.75rem; }
+    .badge { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+    .badge-PASS, .badge-READY { background: rgba(34,197,94,0.18); color: var(--pass); }
+    .badge-FAIL, .badge-BLOCKED, .badge-critical { background: rgba(239,68,68,0.18); color: var(--fail); }
+    .badge-PARTIAL, .badge-CONDITIONAL, .badge-high, .badge-medium { background: rgba(245,158,11,0.18); color: var(--partial); }
+    .badge-NOT_TESTED, .badge-NOT_APPLICABLE, .badge-NEEDS_VERIFICATION, .badge-low { background: rgba(100,116,139,0.22); color: #cbd5e1; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.25rem; }
+    input, select { width: 100%; padding: 0.55rem 0.75rem; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 6px; color: var(--text); margin-bottom: 0.75rem; }
+    button { cursor: pointer; padding: 0.55rem 1rem; border: none; border-radius: 6px; background: var(--accent); color: #0f172a; font-weight: 600; }
+    button.secondary { background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); }
+    .tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+    pre { background: #020617; padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-size: 0.8rem; border: 1px solid var(--border); }
+    .muted { color: var(--muted); font-size: 0.875rem; }
+    .hidden { display: none; }
+    .error-msg { color: #fca5a5; font-size: 0.875rem; margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <span class="brand">OnTrack AI™</span>
+      <span class="muted"> — 14-Layer Engineering Audit & Production Readiness Platform</span>
+    </div>
+    <div id="user-bar" class="muted">Not signed in</div>
+  </header>
+
+  <main>
+    <section id="auth-section" class="card grid-2" aria-label="Authentication">
+      <form id="login-form">
+        <h2>Sign In</h2>
+        <label for="login-email">Email Address</label>
+        <input id="login-email" type="email" required autocomplete="email" placeholder="engineer@company.com" />
+        <label for="login-password">Password</label>
+        <input id="login-password" type="password" required minlength="8" autocomplete="current-password" />
+        <button type="submit">Sign In</button>
+        <div id="login-error" class="error-msg" role="alert"></div>
+      </form>
+      <form id="register-form">
+        <h2>Create Account</h2>
+        <label for="reg-name">Full Name</label>
+        <input id="reg-name" type="text" required placeholder="Alex Rivera" />
+        <label for="reg-email">Email Address</label>
+        <input id="reg-email" type="email" required autocomplete="email" placeholder="alex@company.com" />
+        <label for="reg-password">Password (min 8 chars)</label>
+        <input id="reg-password" type="password" required minlength="8" autocomplete="new-password" />
+        <button type="submit">Register</button>
+        <div id="reg-error" class="error-msg" role="alert"></div>
+      </form>
+    </section>
+
+    <section id="workspace-section" class="hidden" aria-label="Dashboard Workspace">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Register Project</h2>
+          <form id="project-form">
+            <label for="proj-name">Project Name</label>
+            <input id="proj-name" type="text" required placeholder="vulnerable-shop" />
+            <label for="proj-uri">Local Path or Git URL</label>
+            <input id="proj-uri" type="text" required placeholder="benchmarks/vulnerable_shop" />
+            <label for="proj-type">Source Type</label>
+            <select id="proj-type">
+              <option value="local">Local Directory</option>
+              <option value="git">Git Repository</option>
+              <option value="zip">ZIP Archive</option>
+            </select>
+            <button type="submit">Add Project</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Your Projects</h2>
+          <div id="projects-list" class="muted">No projects registered yet.</div>
+        </div>
+      </div>
+
+      <div id="report-section" class="card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+          <div>
+            <h2 id="report-title" style="margin:0;">14-Layer Assessment Report</h2>
+            <p id="report-rationale" class="muted"></p>
+          </div>
+          <span id="report-verdict" class="badge"></span>
+        </div>
+
+        <div class="tabs" role="tablist">
+          <button type="button" class="secondary" data-tab="layers">14-Layer Matrix</button>
+          <button type="button" class="secondary" data-tab="findings">Findings</button>
+          <button type="button" class="secondary" data-tab="evidence">Deterministic Evidence (SHA-256)</button>
+          <button type="button" class="secondary" data-tab="ai">AI Interpretations</button>
+          <button type="button" class="secondary" data-tab="remediate">Remediation Patches</button>
+        </div>
+
+        <div id="tab-layers" class="layer-grid"></div>
+        <div id="tab-findings" class="hidden"></div>
+        <div id="tab-evidence" class="hidden"></div>
+        <div id="tab-ai" class="hidden"></div>
+        <div id="tab-remediate" class="hidden"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const state = { token: localStorage.getItem("ontrack_token") || "", user: null, activeProjectId: null, activeScanId: null };
+
+    async function api(path, opts = {}) {
+      const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+      if (state.token) headers["Authorization"] = "Bearer " + state.token;
+      const res = await fetch(path, Object.assign({}, opts, { headers }));
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || res.statusText);
+      }
+      return res.status === 204 ? null : res.json();
+    }
+
+    function esc(v) {
+      return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    async function boot() {
+      if (!state.token) return;
+      try {
+        state.user = await api("/api/v1/auth/me");
+        showWorkspace();
+      } catch {
+        state.token = "";
+        localStorage.removeItem("ontrack_token");
+      }
+    }
+
+    async function showWorkspace() {
+      document.getElementById("auth-section").classList.add("hidden");
+      document.getElementById("workspace-section").classList.remove("hidden");
+      document.getElementById("user-bar").innerHTML = `${esc(state.user.full_name)} (${esc(state.user.role)}) <button id="logout-btn" class="secondary" type="button">Logout</button>`;
+      document.getElementById("logout-btn").addEventListener("click", async () => {
+        await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
+        state.token = "";
+        localStorage.removeItem("ontrack_token");
+        location.reload();
+      });
+      await loadProjects();
+    }
+
+    async function loadProjects() {
+      const items = await api("/api/v1/projects");
+      const container = document.getElementById("projects-list");
+      if (!items.length) { container.textContent = "No projects yet. Register one on the left."; return; }
+      container.innerHTML = items.map((p) => `
+        <div style="border-bottom:1px solid var(--border);padding:0.65rem 0;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+          <div>
+            <strong>${esc(p.name)}</strong> <span class="badge badge-${esc(p.latest_verdict || "NOT_TESTED")}">${esc(p.latest_verdict || "UNSCANNED")}</span>
+            <div class="muted">${esc(p.source_uri)} (${p.scan_count} scan(s))</div>
+          </div>
+          <div style="display:flex;gap:0.4rem;">
+            <button type="button" data-scan="${esc(p.id)}" data-mode="standard">Scan</button>
+            <button type="button" class="secondary" data-scan="${esc(p.id)}" data-mode="multi_agent">AI Agents</button>
+            ${p.latest_scan_id ? `<button type="button" class="secondary" data-view="${esc(p.latest_scan_id)}" data-proj="${esc(p.id)}">Report</button>` : ""}
+          </div>
+        </div>`).join("");
+
+      container.querySelectorAll("[data-scan]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          btn.disabled = true; btn.textContent = "Scanning...";
+          try {
+            const scan = await api(`/api/v1/projects/${btn.dataset.scan}/scans`, {
+              method: "POST",
+              body: JSON.stringify({ mode: btn.dataset.mode, all_phases: false }),
+            });
+            await loadProjects();
+            await openScan(btn.dataset.scan, scan.id);
+          } finally { btn.disabled = false; }
+        });
+      });
+      container.querySelectorAll("[data-view]").forEach((btn) => {
+        btn.addEventListener("click", () => openScan(btn.dataset.proj, btn.dataset.view));
+      });
+    }
+
+    async function openScan(projectId, scanId) {
+      state.activeProjectId = projectId;
+      state.activeScanId = scanId;
+      const [detail, evidence, aiRows] = await Promise.all([
+        api(`/api/v1/scans/${scanId}`),
+        api(`/api/v1/scans/${scanId}/evidence`),
+        api(`/api/v1/scans/${scanId}/ai-interpretations`),
+      ]);
+      document.getElementById("report-section").classList.remove("hidden");
+      document.getElementById("report-title").textContent = `Scan ${detail.id} (${detail.mode}) — ${detail.findings_total} finding(s)`;
+      document.getElementById("report-rationale").textContent = detail.verdict_rationale;
+      const v = document.getElementById("report-verdict");
+      v.textContent = detail.verdict || detail.status;
+      v.className = "badge badge-" + (detail.verdict || "NOT_TESTED");
+
+      document.getElementById("tab-layers").innerHTML = detail.layers.map((l) => `
+        <div class="card" style="padding:0.85rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>${esc(l.display_name)}</strong>
+            <span class="badge badge-${esc(l.status)}">${esc(l.status)}</span>
+          </div>
+          <div class="muted" style="margin-top:0.35rem;">${esc(l.status_reason)}</div>
+          <div class="muted" style="margin-top:0.35rem;font-size:0.75rem;">Findings: ${l.finding_count} | Verified: ${esc(l.verified_modes.join(", ") || "none")}</div>
+        </div>`).join("");
+
+      document.getElementById("tab-findings").innerHTML = detail.findings.length
+        ? detail.findings.map((f) => `<div class="card" style="margin-bottom:0.65rem;">
+            <span class="badge badge-${esc(f.severity)}">${esc(f.severity)}</span>
+            <strong>${esc(f.rule_id)}: ${esc(f.title)}</strong> <span class="muted">(${esc(f.layer)})</span>
+            <p class="muted">${esc(f.description)}</p>
+            <div class="muted"><strong>Recommendation:</strong> ${esc(f.recommendation)}</div>
+          </div>`).join("")
+        : "<p class='muted'>No findings detected.</p>";
+
+      document.getElementById("tab-evidence").innerHTML = evidence.map((e) => `
+        <div class="card" style="margin-bottom:0.65rem;">
+          <strong>${esc(e.evidence_id)}</strong> — ${esc(e.tool_name)} (${esc(e.verification_mode)})
+          <div class="muted">SHA-256: <code>${esc(e.sha256_digest)}</code></div>
+          <p>${esc(e.summary)}</p>
+          <pre>${esc(e.raw_output.slice(0, 1200))}</pre>
+        </div>`).join("");
+
+      document.getElementById("tab-ai").innerHTML = aiRows.length
+        ? aiRows.map((a) => `<div class="card" style="margin-bottom:0.65rem;">
+            <strong>${esc(a.agent)}</strong> <span class="muted">(${esc(a.model_name)}, confidence=${a.confidence.toFixed(2)})</span>
+            <p>${esc(a.summary)}</p>
+            <div class="muted">Cited Evidence: ${esc(a.cited_evidence_ids.join(", ") || "none")}</div>
+          </div>`).join("")
+        : "<p class='muted'>Run an AI Agents scan to generate grounded agent interpretations.</p>";
+
+      document.getElementById("tab-remediate").innerHTML = `<button id="plan-rem-btn" type="button">Generate Dry-Run Remediation Plan</button><div id="rem-output" style="margin-top:0.75rem;"></div>`;
+      document.getElementById("plan-rem-btn").addEventListener("click", async () => {
+        const plan = await api(`/api/v1/projects/${projectId}/remediation/plan`, { method: "POST", body: "{}" });
+        const patches = (plan.report && plan.report.patches) || [];
+        document.getElementById("rem-output").innerHTML = patches.length
+          ? patches.map((pt) => `<div class="card" style="margin-bottom:0.65rem;">
+              <strong>${esc(pt.patch_id)} — ${esc(pt.rule_id)}</strong>: ${esc(pt.summary)}
+              <pre>${esc((pt.edits && pt.edits[0] && pt.edits[0].unified_diff) || "")}</pre>
+            </div>`).join("")
+          : "<p class='muted'>No auto-remediable patches proposed.</p>";
+      });
+    }
+
+    document.querySelectorAll("[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        ["layers", "findings", "evidence", "ai", "remediate"].forEach((t) => {
+          document.getElementById("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
+        });
+      });
+    });
+
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const data = await api("/api/v1/auth/login", {
+          method: "POST",
+          body: JSON.stringify({
+            email: document.getElementById("login-email").value,
+            password: document.getElementById("login-password").value,
+          }),
+        });
+        state.token = data.access_token; state.user = data.user;
+        localStorage.setItem("ontrack_token", state.token);
+        showWorkspace();
+      } catch (err) { document.getElementById("login-error").textContent = err.message; }
+    });
+
+    document.getElementById("register-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const data = await api("/api/v1/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            full_name: document.getElementById("reg-name").value,
+            email: document.getElementById("reg-email").value,
+            password: document.getElementById("reg-password").value,
+          }),
+        });
+        state.token = data.access_token; state.user = data.user;
+        localStorage.setItem("ontrack_token", state.token);
+        showWorkspace();
+      } catch (err) { document.getElementById("reg-error").textContent = err.message; }
+    });
+
+    document.getElementById("project-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await api("/api/v1/projects", {
+        method: "POST",
+        body: JSON.stringify({
+          name: document.getElementById("proj-name").value,
+          source_uri: document.getElementById("proj-uri").value,
+          source_type: document.getElementById("proj-type").value,
+        }),
+      });
+      e.target.reset();
+      await loadProjects();
+    });
+
+    boot();
+  </script>
+</body>
+</html>
