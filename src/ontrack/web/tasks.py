@@ -1,0 +1,92 @@
+"""Background scan execution engine with Celery/Redis integration and local fallback."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import logging
+import os
+from pathlib import Path
+
+from celery import Celery
+
+from ontrack.agents.workflow import MultiAgentWorkflow
+from ontrack.orchestrator.engine import AuditOrchestrator
+from ontrack.web.database import ProjectModel, ScanModel, build_engine, create_session_factory
+from ontrack.web.storage import persist_assessment_report, persist_multi_agent_report
+
+logger = logging.getLogger(__name__)
+
+_REDIS_URL = os.environ.get("ONTRACK_REDIS_URL", "redis://localhost:6379/0")
+celery_app = Celery(
+    "ontrack_web",
+    broker=_REDIS_URL,
+    backend=_REDIS_URL,
+)
+celery_app.conf.update(
+    task_serializer="json",
+    result_serializer="json",
+    accept_content=["json"],
+    timezone="UTC",
+    enable_utc=True,
+    task_track_started=True,
+)
+
+
+def execute_scan_job(scan_id: str, database_url: str, artifact_dir: str) -> str:
+    """Execute a queued scan synchronously (called directly, via FastAPI BackgroundTasks, or by Celery)."""
+    engine = build_engine(database_url)
+    SessionLocal = create_session_factory(engine)
+    try:
+        with SessionLocal() as db:
+            scan = db.get(ScanModel, scan_id)
+            if scan is None:
+                logger.error("Scan %s not found when starting execution.", scan_id)
+                return "missing"
+            project = db.get(ProjectModel, scan.project_id)
+            if project is None:
+                scan.status = "failed"
+                scan.error_message = f"Project {scan.project_id} no longer exists."
+                scan.finished_at = datetime.now(timezone.utc)
+                db.commit()
+                return "failed"
+
+            scan.status = "running"
+            db.commit()
+
+            opts = dict(scan.options_json or {})
+            all_phases = bool(opts.get("all_phases", False))
+            phase_flags = {
+                "enable_functional": all_phases or bool(opts.get("functional", False)),
+                "enable_security": all_phases or bool(opts.get("security", False)),
+                "enable_arch_db": all_phases or bool(opts.get("arch_db", False)),
+                "enable_performance": all_phases or bool(opts.get("performance", False)),
+                "enable_devops": all_phases or bool(opts.get("devops", False)),
+                "enable_observability": all_phases or bool(opts.get("observability", False)),
+            }
+
+            try:
+                art_path = Path(artifact_dir)
+                if scan.mode == "multi_agent":
+                    workflow = MultiAgentWorkflow(**phase_flags)
+                    ma_report = workflow.run(project.source_uri)
+                    persist_multi_agent_report(db, scan, ma_report, art_path)
+                else:
+                    orch = AuditOrchestrator(**phase_flags)
+                    report = orch.audit(project.source_uri)
+                    persist_assessment_report(db, scan, report, art_path)
+                return "completed"
+            except Exception as exc:
+                logger.exception("Scan %s failed during execution", scan_id)
+                scan.status = "failed"
+                scan.error_message = str(exc)
+                scan.finished_at = datetime.now(timezone.utc)
+                db.commit()
+                return "failed"
+    finally:
+        engine.dispose()
+
+
+@celery_app.task(name="ontrack.run_scan_task")
+def run_scan_task(scan_id: str, database_url: str, artifact_dir: str) -> str:
+    """Celery worker entry point for asynchronous long-running 14-layer assessments."""
+    return execute_scan_job(scan_id, database_url, artifact_dir)
