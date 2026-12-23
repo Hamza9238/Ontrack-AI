@@ -11,7 +11,7 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
 3. **No Single Numerical Release Score**: Production readiness (`READY`, `CONDITIONAL`, `NEEDS_VERIFICATION`, `BLOCKED`) is determined by structured release gates and blockers — a fast frontend never masks a critical authentication vulnerability.
 4. **Self-Testing Benchmark Harness**: Built-in deliberately flawed sample applications (`benchmarks/vulnerable_shop/`) measure recall, precision, severity accuracy, and determinism across repeated runs.
 
-## Current Status — Phases 1–10 Implemented (14 Layers + 13-Agent LangGraph + Remediation Engine)
+## Current Status — Phases 1–11 Implemented (14 Layers + 13-Agent LangGraph + Remediation + Web Dashboard)
 
 - **Phase 1 — Discovery & 14-Layer Foundation** (`src/ontrack/domain/`, `discovery/`, `orchestrator/`): 14 engineering layers, 13 specialized agent roles, multi-source ingestion (local, `.zip`, Git), language/framework/dependency discovery, baseline static checks, and self-testing benchmark (`benchmarks/vulnerable_shop/`).
 - **Phase 2 — Secure Execution Engine** (`src/ontrack/sandbox/`): Hardened Docker sandbox (`--cap-drop=ALL`, `--read-only`, `--network=none` / `--internal` bridge, CPU/memory/PID limits, forced timeout kill, SHA-256 `ArtifactStore`).
@@ -28,6 +28,9 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
 - **Phase 10 — Remediation Engine** (`src/ontrack/remediation/`):
   - **Unified-Diff Patch Generator** (`patcher.py`): Synthesizes syntax-safe unified diffs with before/after SHA-256 checksums across 15+ rule families (hardcoded secrets, SQL injection, weak password hashes, unverified JWTs, wildcard CORS, unsafe YAML, disabled TLS verification, Dockerfile root/HEALTHCHECK/`:latest`, Compose resource limits, CI/CD test gates, swallowed exceptions, missing DB indexes, unbounded Redis caches).
   - **Human Approval Gate & Safe Rollback Engine** (`engine.py`): Strict dry-run preview by default (`ontrack remediate plan`); explicit human approval via `--interactive` per-diff confirmation, `--approve <rule/finding>`, or `--approve-all`; automatic file snapshotting, `py_compile` syntax validation, QA regression suite diffing (`REGRESSION_ROLLED_BACK`), Security/Layer re-verification (`FIX_INCOMPLETE`), and measured `patch_success_rate_pct`.
+- **Phase 11 — Web Dashboard & Platform API** (`src/ontrack/web/`, `web/`, `Dockerfile.api`, `docker-compose.platform.yml`):
+  - **FastAPI Backend & Auth/RBAC** (`app.py`, `auth.py`, `database.py`, `storage.py`, `tasks.py`): SQLAlchemy 2.0 relational schema (PostgreSQL + SQLite) keeping deterministic `evidence_records` (SHA-256 digests) strictly separated from `ai_interpretations`, PBKDF2-HMAC-SHA256 password hashing, HS256 JWT access/refresh rotation with persistent revocation, RBAC (`admin`/`member`/`viewer`), object-level IDOR protection, scan diffing, Prometheus `/metrics`, Celery + Redis background scan workers, and a built-in zero-Node interactive dashboard at `/`.
+  - **Next.js + TypeScript Frontend** (`web/`): App Router + Tailwind UI featuring the 14-layer 6-state matrix (`LayerMatrix`), split Deterministic Evidence vs AI Interpretations explorer (`FindingsInspector`), scan history & release verdict banner, and human-approved unified-diff remediation panel (`RemediationReviewPanel`), packaged with multi-service `docker-compose.platform.yml` (`pgvector/pgvector:pg16`, Redis, FastAPI, Celery worker, Next.js).
 
 ## Quickstart
 
@@ -80,6 +83,12 @@ python -m ontrack.cli remediate plan benchmarks/vulnerable_shop --show-diffs
 python -m ontrack.cli remediate apply <writable_project_path> --interactive
 python -m ontrack.cli remediate apply <writable_project_path> --approve SEC-004 --approve INFRA-001 --json .ontrack-reports/remediation.json
 
+# Phase 11: Web Dashboard & FastAPI Platform Backend
+python -m ontrack.cli web init-db
+python -m ontrack.cli web serve --host 127.0.0.1 --port 8000
+# Optional full PostgreSQL (pgvector) + Redis + Celery + Next.js stack:
+# docker compose -f docker-compose.platform.yml up --build
+
 # Unified 14-layer audit across all verification engines
 python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --arch-db --performance --devops --observability --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
 
@@ -100,5 +109,5 @@ pytest
 - [x] **Phase 8** — Observability (error/log PII & correlation analysis, runtime 5xx log capture, Prometheus `/metrics` & golden-signal alert simulation, OpenTelemetry tracing, alert delivery verification)
 - [x] **Phase 9** — AI multi-agent orchestration (13 specialized agents, LangGraph StateGraph workflow, structured LLM outputs, dynamic tool selection, Review Agent, 5-rule hallucination & grounding evaluator)
 - [x] **Phase 10** — Remediation engine (unified-diff patches, human approval gates, QA regression testing with auto-rollback, Security/Layer re-verification, patch success rate measurement)
-- [ ] **Phase 11** — Web dashboard (Next.js + FastAPI + PostgreSQL + Redis/Celery)
+- [x] **Phase 11** — Web dashboard (FastAPI REST API + JWT/RBAC/IDOR + SQLAlchemy PostgreSQL/SQLite evidence-separated schema + Celery/Redis workers + Next.js/TypeScript interactive UI + Docker Compose stack)
 - [ ] **Phase 12** — Production integrations (GitHub, cloud read-only integrations, CI/CD, scheduled scans)
