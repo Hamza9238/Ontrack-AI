@@ -284,6 +284,22 @@ def test_cli_phase10_remediate_commands(tmp_path: Path) -> None:
     assert "VERIFIED_FIXED" in inter_res.stdout
 
 
+def test_cli_phase11_web_commands(tmp_path: Path) -> None:
+    help_res = runner.invoke(app, ["web", "--help"], env={"COLUMNS": "180"})
+    assert help_res.exit_code == 0
+    assert "init-db" in help_res.stdout
+    assert "serve" in help_res.stdout
+
+    db_url = f"sqlite:///{(tmp_path / 'cli_init.db').as_posix()}"
+    init_res = runner.invoke(
+        app, ["web", "init-db", "--db-url", db_url], env={"COLUMNS": "180"}
+    )
+    assert init_res.exit_code == 0
+    assert "evidence_records" in init_res.stdout
+    assert "ai_interpretations" in init_res.stdout
+    assert (tmp_path / "cli_init.db").is_file()
+
+
 
 
 
