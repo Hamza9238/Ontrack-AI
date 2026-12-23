@@ -23,6 +23,13 @@ dependencies = [
 dev = [
     "pytest>=8.0.0",
 ]
+web = [
+    "uvicorn>=0.30.0",
+    "sqlalchemy>=2.0.0",
+    "PyJWT>=2.8.0",
+    "celery>=5.4.0",
+    "redis>=5.0.0",
+]
 
 [project.scripts]
 ontrack = "ontrack.cli:app"

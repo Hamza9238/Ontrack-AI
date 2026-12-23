@@ -145,6 +145,11 @@ remediate_app = typer.Typer(
     help="Phase 10 Remediation Engine: diff patches, human approval gates, QA regression rollback, and re-verification.",
     no_args_is_help=True,
 )
+web_app = typer.Typer(
+    name="web",
+    help="Phase 11 Web Dashboard & FastAPI Platform Backend: database init and HTTP server.",
+    no_args_is_help=True,
+)
 app.add_typer(sandbox_app, name="sandbox")
 app.add_typer(test_app, name="test")
 app.add_typer(security_app, name="security")
@@ -155,6 +160,7 @@ app.add_typer(infra_app, name="infra")
 app.add_typer(obs_app, name="obs")
 app.add_typer(agents_app, name="agents")
 app.add_typer(remediate_app, name="remediate")
+app.add_typer(web_app, name="web")
 console = Console()
 
 
@@ -958,6 +964,60 @@ def remediate_apply_cmd(
         json_out.parent.mkdir(parents=True, exist_ok=True)
         json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
         console.print(f"[green]Saved remediation report JSON to {json_out}[/green]")
+
+
+@web_app.command("init-db")
+def web_init_db_cmd(
+    db_url: Optional[str] = typer.Option(
+        None, "--db-url", help="Database URL (PostgreSQL or SQLite; defaults to .ontrack-data/ontrack.db)."
+    ),
+) -> None:
+    """Initialize OnTrack AI relational database tables (users, projects, scans, evidence, AI interpretations)."""
+    from ontrack.web.config import WebSettings
+    from ontrack.web.database import Base, build_engine, init_db
+
+    cfg = WebSettings(database_url=db_url) if db_url else WebSettings()
+    engine = build_engine(cfg.database_url)
+    try:
+        init_db(engine)
+        tables = sorted(Base.metadata.tables.keys())
+    finally:
+        engine.dispose()
+    console.print(
+        Panel(
+            f"[bold]Database URL:[/bold] {cfg.database_url}\n"
+            f"[bold]Tables Ready ({len(tables)}):[/bold] {', '.join(tables)}",
+            title="OnTrack AI - Phase 11 Database Initialized",
+            border_style="green",
+        )
+    )
+
+
+@web_app.command("serve")
+def web_serve_cmd(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind host address."),
+    port: int = typer.Option(8000, "--port", "-p", min=1, max=65535, help="Bind HTTP port."),
+    db_url: Optional[str] = typer.Option(None, "--db-url", help="Optional PostgreSQL or SQLite database URL."),
+    artifact_dir: Optional[Path] = typer.Option(None, "--artifact-dir", help="Directory for report artifacts."),
+) -> None:
+    """Launch the OnTrack AI FastAPI REST API and built-in interactive web dashboard."""
+    import uvicorn
+
+    from ontrack.web.app import create_app
+    from ontrack.web.config import WebSettings
+
+    kwargs: dict[str, object] = {}
+    if db_url:
+        kwargs["database_url"] = db_url
+    if artifact_dir:
+        kwargs["artifact_dir"] = artifact_dir
+    cfg = WebSettings(**kwargs)  # type: ignore[arg-type]
+    web_application = create_app(cfg)
+    console.print(
+        f"[bold cyan]Starting OnTrack AI Web Dashboard on http://{host}:{port}[/bold cyan] "
+        f"(OpenAPI docs at http://{host}:{port}/docs)"
+    )
+    uvicorn.run(web_application, host=host, port=port)
 
 
 if __name__ == "__main__":
