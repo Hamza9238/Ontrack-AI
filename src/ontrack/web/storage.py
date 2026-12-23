@@ -158,8 +158,8 @@ def persist_multi_agent_report(
         db.add(
             AIInterpretationModel(
                 scan_id=scan.id,
-                agent=rec.role.value,
-                layer=rec.layers[0].value if rec.layers else None,
+                agent=rec.agent.value,
+                layer=rec.layers_covered[0].value if rec.layers_covered else None,
                 model_name=rec.ai_interpretation.model_name or ma_report.llm_backend,
                 confidence=rec.ai_interpretation.confidence,
                 summary=rec.ai_interpretation.summary,

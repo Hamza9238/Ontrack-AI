@@ -353,7 +353,7 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
                 "agent": d.agent.value,
                 "agent_display_name": AGENT_REGISTRY[d.agent].display_name,
                 "evaluates": d.evaluates,
-                "required_modes": [m.value for m in d.required_modes_for_full_pass],
+                "required_modes": [m.value for m in d.required_for_full_pass],
             }
             for d in LAYER_CATALOG
         ]

@@ -72,7 +72,7 @@ def execute_scan_job(scan_id: str, database_url: str, artifact_dir: str) -> str:
                     persist_multi_agent_report(db, scan, ma_report, art_path)
                 else:
                     orch = AuditOrchestrator(**phase_flags)
-                    report = orch.audit(project.source_uri)
+                    report = orch.audit_workspace_path(project.source_uri)
                     persist_assessment_report(db, scan, report, art_path)
                 return "completed"
             except Exception as exc:
