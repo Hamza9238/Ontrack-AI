@@ -1001,7 +1001,7 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
         try:
             cron = CronExpression.parse(req.cron_expression)
         except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
         now_utc = datetime.now(timezone.utc)
         sched = ScanScheduleModel(
             id=f"SCH-{uuid.uuid4().hex[:10].upper()}",

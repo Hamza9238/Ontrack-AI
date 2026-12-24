@@ -89,7 +89,7 @@ def format_pr_comment(
         "<!-- ontrack-ai-report -->",
         f"## OnTrack AI™ 14-Layer Engineering Audit — `{rd.verdict.value}`",
         "",
-        f"**Project:** `{report.project.name}` | **Report ID:** `{report.report_id}`",
+        f"**Project:** `{report.project.project_name}` | **Report ID:** `{report.report_id}`",
         f"**Release Decision:** **{rd.verdict.value}** — {rd.summary}",
         "",
         f"**Findings:** {len(by_sev[Severity.CRITICAL])} Critical · "

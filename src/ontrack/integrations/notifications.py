@@ -55,7 +55,7 @@ def _build_payload(
     rd = report.release_decision
     by_sev = report.findings_by_severity()
     summary_line = (
-        f"OnTrack AI Audit [{report.project.name}]: {rd.verdict.value} "
+        f"OnTrack AI Audit [{report.project.project_name}]: {rd.verdict.value} "
         f"({len(by_sev[Severity.CRITICAL])} critical, {len(by_sev[Severity.HIGH])} high, "
         f"{len(report.findings)} total)"
     )
@@ -64,7 +64,7 @@ def _build_payload(
         blocks: list[dict[str, Any]] = [
             {
                 "type": "header",
-                "text": {"type": "plain_text", "text": f"OnTrack AI: {report.project.name} — {rd.verdict.value}"},
+                "text": {"type": "plain_text", "text": f"OnTrack AI: {report.project.project_name} — {rd.verdict.value}"},
             },
             {
                 "type": "section",
@@ -108,7 +108,7 @@ def _build_payload(
             "summary": summary_line,
             "sections": [
                 {
-                    "activityTitle": f"OnTrack AI — {report.project.name}",
+                    "activityTitle": f"OnTrack AI — {report.project.project_name}",
                     "activitySubtitle": f"Verdict: {rd.verdict.value}",
                     "text": rd.summary,
                     "facts": [
@@ -123,7 +123,7 @@ def _build_payload(
     # Generic webhook JSON contract
     return {
         "event": "ontrack.audit.completed",
-        "project": report.project.name,
+        "project": report.project.project_name,
         "report_id": report.report_id,
         "verdict": rd.verdict.value,
         "previous_verdict": previous_verdict.value if previous_verdict else None,
@@ -218,7 +218,7 @@ class NotificationDispatcher:
             if ch.channel_type == NotificationChannelType.EMAIL:
                 try:
                     msg = EmailMessage()
-                    msg["Subject"] = f"[OnTrack AI] {report.project.name}: {report.release_decision.verdict.value}"
+                    msg["Subject"] = f"[OnTrack AI] {report.project.project_name}: {report.release_decision.verdict.value}"
                     msg["From"] = ch.smtp_from
                     msg["To"] = ch.target
                     msg.set_content(json.dumps(payload, indent=2))
