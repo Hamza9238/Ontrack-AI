@@ -11,7 +11,7 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
 3. **No Single Numerical Release Score**: Production readiness (`READY`, `CONDITIONAL`, `NEEDS_VERIFICATION`, `BLOCKED`) is determined by structured release gates and blockers — a fast frontend never masks a critical authentication vulnerability.
 4. **Self-Testing Benchmark Harness**: Built-in deliberately flawed sample applications (`benchmarks/vulnerable_shop/`) measure recall, precision, severity accuracy, and determinism across repeated runs.
 
-## Current Status — Phases 1–11 Implemented (14 Layers + 13-Agent LangGraph + Remediation + Web Dashboard)
+## Current Status — All 12 Roadmap Phases Implemented (14 Engineering Layers · 13 Specialized Agents)
 
 - **Phase 1 — Discovery & 14-Layer Foundation** (`src/ontrack/domain/`, `discovery/`, `orchestrator/`): 14 engineering layers, 13 specialized agent roles, multi-source ingestion (local, `.zip`, Git), language/framework/dependency discovery, baseline static checks, and self-testing benchmark (`benchmarks/vulnerable_shop/`).
 - **Phase 2 — Secure Execution Engine** (`src/ontrack/sandbox/`): Hardened Docker sandbox (`--cap-drop=ALL`, `--read-only`, `--network=none` / `--internal` bridge, CPU/memory/PID limits, forced timeout kill, SHA-256 `ArtifactStore`).
@@ -31,6 +31,11 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
 - **Phase 11 — Web Dashboard & Platform API** (`src/ontrack/web/`, `web/`, `Dockerfile.api`, `docker-compose.platform.yml`):
   - **FastAPI Backend & Auth/RBAC** (`app.py`, `auth.py`, `database.py`, `storage.py`, `tasks.py`): SQLAlchemy 2.0 relational schema (PostgreSQL + SQLite) keeping deterministic `evidence_records` (SHA-256 digests) strictly separated from `ai_interpretations`, PBKDF2-HMAC-SHA256 password hashing, HS256 JWT access/refresh rotation with persistent revocation, RBAC (`admin`/`member`/`viewer`), object-level IDOR protection, scan diffing, Prometheus `/metrics`, Celery + Redis background scan workers, and a built-in zero-Node interactive dashboard at `/`.
   - **Next.js + TypeScript Frontend** (`web/`): App Router + Tailwind UI featuring the 14-layer 6-state matrix (`LayerMatrix`), split Deterministic Evidence vs AI Interpretations explorer (`FindingsInspector`), scan history & release verdict banner, and human-approved unified-diff remediation panel (`RemediationReviewPanel`), packaged with multi-service `docker-compose.platform.yml` (`pgvector/pgvector:pg16`, Redis, FastAPI, Celery worker, Next.js).
+- **Phase 12 — Production Integrations** (`src/ontrack/integrations/`, `.github/workflows/ci.yml`):
+  - **GitHub Integration** (`github.py`): Constant-time HMAC-SHA256 webhook verification (`POST /api/v1/webhooks/github`), read-only branch-protection & production-approval fetcher, structured 14-layer PR Markdown reviews, and honest Commit Status publishing.
+  - **Read-Only Cloud Connectors** (`cloud.py`): Strictly read-only AWS, GCP, Azure, and exported-snapshot normalizers feeding directly into Layer 7 `CloudSnapshot` audits without ever claiming remote cloud verification when disconnected.
+  - **CI/CD Release Gate & SARIF 2.1.0** (`cicd.py`): Non-numeric CI gate (`ontrack integrate gate`, exit code `0` vs `2`), SARIF 2.1.0 exporter for GitHub/GitLab Code Scanning, and hardened GitHub/GitLab/generic pipeline template generators.
+  - **Scheduled Scans, Notifications & Multi-Project Fleet** (`scheduler.py`, `notifications.py`, `fleet.py`): Dependency-free 5-field UTC cron engine + Celery Beat periodic schedule, Slack/Teams/HMAC-Webhook/SMTP alert dispatcher with conditional routing (`always`, `blocked_only`, `verdict_changed`, `critical_or_high`), and org-wide multi-project fleet readiness heatmaps (`ontrack integrate fleet`, `GET /api/v1/fleet/overview`).
 
 ## Quickstart
 
@@ -89,6 +94,13 @@ python -m ontrack.cli web serve --host 127.0.0.1 --port 8000
 # Optional full PostgreSQL (pgvector) + Redis + Celery + Next.js stack:
 # docker compose -f docker-compose.platform.yml up --build
 
+# Phase 12: Production Integrations (CI/CD SARIF Gate, Cloud Read-Only, Cron Schedules & Fleet)
+python -m ontrack.cli integrate gate benchmarks/vulnerable_shop --sarif-out .ontrack-reports/results.sarif --pr-comment-out .ontrack-reports/pr.md
+python -m ontrack.cli integrate ci-template github --out .github/workflows/ontrack-audit.yml
+python -m ontrack.cli integrate cloud-inspect aws --input <aws_inventory.json> --out .ontrack-reports/cloud.json
+python -m ontrack.cli integrate schedule-eval "0 6 * * 1"
+python -m ontrack.cli integrate fleet <fleet.yaml> --json .ontrack-reports/fleet.json
+
 # Unified 14-layer audit across all verification engines
 python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --arch-db --performance --devops --observability --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
 
@@ -110,4 +122,4 @@ pytest
 - [x] **Phase 9** — AI multi-agent orchestration (13 specialized agents, LangGraph StateGraph workflow, structured LLM outputs, dynamic tool selection, Review Agent, 5-rule hallucination & grounding evaluator)
 - [x] **Phase 10** — Remediation engine (unified-diff patches, human approval gates, QA regression testing with auto-rollback, Security/Layer re-verification, patch success rate measurement)
 - [x] **Phase 11** — Web dashboard (FastAPI REST API + JWT/RBAC/IDOR + SQLAlchemy PostgreSQL/SQLite evidence-separated schema + Celery/Redis workers + Next.js/TypeScript interactive UI + Docker Compose stack)
-- [ ] **Phase 12** — Production integrations (GitHub, cloud read-only integrations, CI/CD, scheduled scans)
+- [x] **Phase 12** — Production integrations (GitHub HMAC webhooks/PR comments/commit statuses, read-only AWS/GCP/Azure cloud connectors, CI/CD SARIF 2.1.0 release gates & templates, UTC cron scheduled scans + Celery Beat, Slack/Teams/Webhook/SMTP notifications, multi-project fleet heatmaps)
