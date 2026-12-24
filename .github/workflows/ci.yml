@@ -1,0 +1,27 @@
+name: OnTrack AI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-self-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install OnTrack AI and test dependencies
+        run: pip install -e ".[dev,web]"
+      - name: Run full 12-phase test suite
+        run: python -m pytest -q
+      - name: Verify self-evaluation benchmark accuracy
+        run: python -m ontrack.cli benchmark benchmarks/vulnerable_shop
+      - name: Verify zero circular dependencies in platform architecture
+        run: python -m ontrack.cli arch analyze src

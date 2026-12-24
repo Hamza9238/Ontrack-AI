@@ -23,6 +23,7 @@ from ontrack.domain.models import (
     Severity,
     UnifiedAssessmentReport,
 )
+from ontrack.integrations.models import FleetReadinessReport, ReleaseGateResult
 from ontrack.observability.models import LogAuditResult, MonitoringAuditResult
 from ontrack.performance.models import (
     CacheAuditResult,
@@ -1266,4 +1267,74 @@ def render_remediation_report(
                     border_style="cyan",
                 )
             )
+
+
+def render_release_gate(result: ReleaseGateResult, console: Console) -> None:
+    """Render Phase 12 CI/CD non-numeric release gate outcome."""
+    badge = "[bold green]GATE PASSED (exit 0)[/bold green]" if result.passed else "[bold red]GATE BLOCKED (exit 2)[/bold red]"
+    lines = [
+        f"[bold]Decision:[/bold] {badge} | [bold]Verdict:[/bold] {result.verdict.value}",
+        f"[bold]Findings:[/bold] total={result.findings_total} "
+        f"(critical={result.critical_count}, high={result.high_count}, "
+        f"medium={result.medium_count}, low={result.low_count})",
+        f"[bold]Failed Layers:[/bold] {', '.join(result.failed_layers) or 'none'}",
+    ]
+    if result.reasons:
+        lines.append("[bold red]Blocking Reasons:[/bold red]")
+        for r in result.reasons:
+            lines.append(f"  - {r}")
+    console.print(
+        Panel(
+            "\n".join(lines),
+            title="OnTrack AI - Phase 12 CI/CD Release Gate",
+            border_style="green" if result.passed else "red",
+        )
+    )
+
+
+def render_fleet_report(report: FleetReadinessReport, console: Console) -> None:
+    """Render Phase 12 multi-project organization fleet readiness report and layer failure heatmap."""
+    header = (
+        f"[bold]Organization:[/bold] {report.organization} | [bold]Projects Audited:[/bold] {report.total_projects}\n"
+        f"[bold]Verdicts:[/bold] READY={report.ready_count} | CONDITIONAL={report.conditional_count} | "
+        f"NEEDS_VERIFICATION={report.needs_verification_count} | BLOCKED={report.blocked_count}\n"
+        f"[bold]Org Findings:[/bold] total={report.total_findings} "
+        f"(critical={report.total_critical}, high={report.total_high})"
+    )
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Phase 12 Multi-Project Fleet Readiness Overview",
+            border_style="red" if report.blocked_count > 0 else "green",
+        )
+    )
+    if report.projects:
+        tbl = Table(title="Fleet Project Matrix", show_lines=True)
+        tbl.add_column("Project", style="bold cyan", overflow="fold")
+        tbl.add_column("Team")
+        tbl.add_column("Tier")
+        tbl.add_column("Verdict")
+        tbl.add_column("Findings", justify="right")
+        tbl.add_column("Crit/High", justify="right")
+        tbl.add_column("Failed Layers", overflow="fold")
+        for p in report.projects:
+            v_style = _VERDICT_STYLE.get(p.verdict, "white")
+            tbl.add_row(
+                p.name,
+                p.team,
+                p.tier,
+                Text(p.verdict.value, style=v_style),
+                str(p.findings_total),
+                f"{p.critical_count}/{p.high_count}",
+                ", ".join(p.failed_layers) or ("ERROR: " + p.error if p.error else "none"),
+            )
+        console.print(tbl)
+
+    if report.layer_failure_heatmap:
+        h_tbl = Table(title="Cross-Project Layer Failure Heatmap", show_lines=True)
+        h_tbl.add_column("Engineering Layer", style="cyan")
+        h_tbl.add_column("Projects Failing", justify="right", style="bold red")
+        for layer_name, count in report.layer_failure_heatmap.items():
+            h_tbl.add_row(layer_name, str(count))
+        console.print(h_tbl)
 

@@ -55,6 +55,7 @@ from ontrack.reporting.console import (
     render_devops_audit,
     render_discovery_report,
     render_execution_plan,
+    render_fleet_report,
     render_frontend_audit,
     render_hosting_audit,
     render_layer_catalog,
@@ -63,6 +64,7 @@ from ontrack.reporting.console import (
     render_monitoring_audit,
     render_multi_agent_report,
     render_regression_diff,
+    render_release_gate,
     render_remediation_report,
     render_sandbox_preflight,
     render_sandbox_result,
@@ -150,6 +152,11 @@ web_app = typer.Typer(
     help="Phase 11 Web Dashboard & FastAPI Platform Backend: database init and HTTP server.",
     no_args_is_help=True,
 )
+integrate_app = typer.Typer(
+    name="integrate",
+    help="Phase 12 Production Integrations: CI/CD SARIF gate, cloud read-only inspection, schedules, notifications, and multi-project fleet.",
+    no_args_is_help=True,
+)
 app.add_typer(sandbox_app, name="sandbox")
 app.add_typer(test_app, name="test")
 app.add_typer(security_app, name="security")
@@ -161,6 +168,7 @@ app.add_typer(obs_app, name="obs")
 app.add_typer(agents_app, name="agents")
 app.add_typer(remediate_app, name="remediate")
 app.add_typer(web_app, name="web")
+app.add_typer(integrate_app, name="integrate")
 console = Console()
 
 
@@ -1018,6 +1026,148 @@ def web_serve_cmd(
         f"(OpenAPI docs at http://{host}:{port}/docs)"
     )
     uvicorn.run(web_application, host=host, port=port)
+
+
+@integrate_app.command("gate")
+def integrate_gate_cmd(
+    target: str = typer.Argument(..., help="Local directory, .zip archive, or Git URL to audit."),
+    fail_on_high: bool = typer.Option(False, "--fail-on-high", help="Block CI release gate on HIGH findings as well as CRITICAL."),
+    require_no_failed_layers: bool = typer.Option(False, "--require-no-failed-layers", help="Block if any layer status is FAIL."),
+    all_phases: bool = typer.Option(False, "--all-phases", help="Enable all Phase 3-8 checks."),
+    sarif_out: Optional[Path] = typer.Option(None, "--sarif-out", help="Write SARIF 2.1.0 report for GitHub/GitLab Code Scanning."),
+    pr_comment_out: Optional[Path] = typer.Option(None, "--pr-comment-out", help="Write GitHub PR Markdown review summary."),
+) -> None:
+    """Run a 14-layer CI/CD release gate, optionally exporting SARIF 2.1.0 and PR Markdown review."""
+    from ontrack.integrations.cicd import evaluate_release_gate, export_sarif
+    from ontrack.integrations.github import format_pr_comment
+    from ontrack.integrations.models import ReleaseGatePolicy
+
+    report = run_audit(
+        target,
+        enable_functional=all_phases,
+        enable_security=all_phases,
+        enable_arch_db=all_phases,
+        enable_performance=all_phases,
+        enable_devops=all_phases,
+        enable_observability=all_phases,
+    )
+    policy = ReleaseGatePolicy(
+        block_on_critical=True,
+        block_on_high=fail_on_high,
+        block_on_blocked_verdict=True,
+        require_no_failed_layers=require_no_failed_layers,
+    )
+    gate_result = evaluate_release_gate(report, policy)
+    render_release_gate(gate_result, console)
+
+    if sarif_out is not None:
+        export_sarif(report, sarif_out)
+        console.print(f"[green]Saved SARIF 2.1.0 report to {sarif_out}[/green]")
+    if pr_comment_out is not None:
+        pr_comment_out.parent.mkdir(parents=True, exist_ok=True)
+        pr_comment_out.write_text(format_pr_comment(report), encoding="utf-8")
+        console.print(f"[green]Saved PR review comment Markdown to {pr_comment_out}[/green]")
+
+    if not gate_result.passed:
+        raise typer.Exit(code=gate_result.exit_code)
+
+
+@integrate_app.command("ci-template")
+def integrate_ci_template_cmd(
+    provider: str = typer.Argument("github", help="CI provider: github, gitlab, or generic."),
+    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Optional output file path."),
+) -> None:
+    """Generate a hardened CI/CD workflow template wired to `ontrack integrate gate`."""
+    from ontrack.integrations.cicd import generate_cicd_template
+
+    tpl = generate_cicd_template(provider)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(tpl, encoding="utf-8")
+        console.print(f"[green]Wrote {provider} CI template to {out}[/green]")
+    else:
+        console.print(tpl)
+
+
+@integrate_app.command("cloud-inspect")
+def integrate_cloud_inspect_cmd(
+    provider: str = typer.Argument(..., help="Cloud connector: aws, gcp, azure, or file."),
+    input_file: Optional[Path] = typer.Option(None, "--input", "-i", help="Optional read-only exported cloud inventory JSON."),
+    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Optional path to save normalized CloudSnapshot JSON."),
+) -> None:
+    """Execute a strictly read-only cloud configuration inspection and normalize to CloudSnapshot."""
+    from ontrack.integrations.cloud import CloudSnapshotFileConnector, get_cloud_connector
+
+    connector = get_cloud_connector(provider)
+    if isinstance(connector, CloudSnapshotFileConnector) and input_file is not None:
+        result = connector.inspect_file(input_file)
+    else:
+        raw = json.loads(input_file.read_text(encoding="utf-8")) if input_file is not None else None
+        result = connector.inspect(raw_inventory=raw)
+
+    status_txt = "[bold green]CONNECTED (read-only)[/bold green]" if result.connected else "[bold yellow]NOT CONNECTED[/bold yellow]"
+    body = f"[bold]Provider:[/bold] {result.provider} | [bold]Status:[/bold] {status_txt}\n"
+    if result.snapshot:
+        s = result.snapshot
+        body += (
+            f"[bold]Account/Region:[/bold] {s.account_id or '-'} / {s.region or '-'}\n"
+            f"[bold]Wildcard IAM:[/bold] {len(s.iam_wildcard_policies)} | "
+            f"[bold]Public Buckets:[/bold] {len(s.public_storage_buckets)} | "
+            f"[bold]Unencrypted DBs:[/bold] {len(s.unencrypted_databases)}\n"
+            f"[bold]Multi-AZ:[/bold] {s.multi_az_enabled} | [bold]Backups:[/bold] {s.automated_backups_enabled} | "
+            f"[bold]Secrets Manager:[/bold] {s.secret_manager_used}"
+        )
+    elif result.skip_reason:
+        body += f"[yellow]{result.skip_reason}[/yellow]"
+    console.print(Panel(body, title="OnTrack AI - Phase 12 Read-Only Cloud Inspection", border_style="cyan"))
+
+    if out is not None and result.snapshot is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(result.snapshot.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[green]Saved CloudSnapshot JSON to {out}[/green]")
+
+
+@integrate_app.command("fleet")
+def integrate_fleet_cmd(
+    manifest: Path = typer.Argument(..., help="Path to multi-project FleetManifest YAML or JSON file."),
+    team: Optional[str] = typer.Option(None, "--team", help="Optional team filter."),
+    tag: Optional[str] = typer.Option(None, "--tag", help="Optional tag filter."),
+    json_out: Optional[Path] = typer.Option(None, "--json", "-j", help="Save FleetReadinessReport JSON."),
+) -> None:
+    """Audit multiple projects defined in a FleetManifest and display an org-wide readiness heatmap."""
+    from ontrack.integrations.fleet import FleetManager, load_fleet_manifest
+
+    fleet_manifest = load_fleet_manifest(manifest)
+    report = FleetManager().run_fleet(
+        fleet_manifest,
+        base_dir=manifest.resolve().parent,
+        team_filter=team,
+        tag_filter=tag,
+    )
+    render_fleet_report(report, console)
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[green]Saved fleet report JSON to {json_out}[/green]")
+
+
+@integrate_app.command("schedule-eval")
+def integrate_schedule_eval_cmd(
+    cron_expr: str = typer.Argument(..., help="5-field UTC cron expression (e.g. '0 6 * * 1' or '@daily')."),
+    count: int = typer.Option(5, "--count", "-n", min=1, max=20, help="Number of upcoming UTC runs to show."),
+) -> None:
+    """Validate a cron schedule expression and display upcoming UTC scan execution times."""
+    from datetime import datetime, timezone
+    from ontrack.integrations.scheduler import CronExpression
+
+    cron = CronExpression.parse(cron_expr)
+    upcoming = cron.upcoming_runs(datetime.now(timezone.utc), count=count)
+    tbl = Table(title=f"Upcoming UTC Runs for '{cron.raw}'", show_lines=True)
+    tbl.add_column("#", justify="right")
+    tbl.add_column("UTC Timestamp", style="cyan")
+    for idx, dt in enumerate(upcoming, start=1):
+        tbl.add_row(str(idx), dt.isoformat())
+    console.print(tbl)
 
 
 if __name__ == "__main__":
