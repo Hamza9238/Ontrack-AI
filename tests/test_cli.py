@@ -300,6 +300,62 @@ def test_cli_phase11_web_commands(tmp_path: Path) -> None:
     assert (tmp_path / "cli_init.db").is_file()
 
 
+def test_cli_phase12_integrate_commands(tmp_path: Path) -> None:
+    import json
+
+    sarif_path = tmp_path / "out.sarif"
+    pr_md_path = tmp_path / "pr.md"
+    gate_res = runner.invoke(
+        app,
+        [
+            "integrate",
+            "gate",
+            str(BENCHMARK_DIR),
+            "--sarif-out",
+            str(sarif_path),
+            "--pr-comment-out",
+            str(pr_md_path),
+        ],
+        env={"COLUMNS": "180"},
+    )
+    assert gate_res.exit_code == 2
+    assert "GATE BLOCKED" in gate_res.stdout
+    assert sarif_path.is_file()
+    assert json.loads(sarif_path.read_text(encoding="utf-8"))["version"] == "2.1.0"
+    assert pr_md_path.is_file()
+    assert "<!-- ontrack-ai-report -->" in pr_md_path.read_text(encoding="utf-8")
+
+    tpl_res = runner.invoke(app, ["integrate", "ci-template", "github"], env={"COLUMNS": "180"})
+    assert tpl_res.exit_code == 0
+    assert "ontrack integrate gate" in tpl_res.stdout
+
+    aws_inv = tmp_path / "aws.json"
+    aws_inv.write_text(json.dumps({"account_id": "111", "region": "us-east-1", "s3_buckets": []}), encoding="utf-8")
+    cloud_out = tmp_path / "cloud_snap.json"
+    cloud_res = runner.invoke(
+        app,
+        ["integrate", "cloud-inspect", "aws", "--input", str(aws_inv), "--out", str(cloud_out)],
+        env={"COLUMNS": "180"},
+    )
+    assert cloud_res.exit_code == 0
+    assert "CONNECTED" in cloud_res.stdout
+    assert cloud_out.is_file()
+
+    sched_res = runner.invoke(app, ["integrate", "schedule-eval", "0 6 * * 1", "--count", "3"], env={"COLUMNS": "180"})
+    assert sched_res.exit_code == 0
+    assert "06:00:00" in sched_res.stdout
+
+    fleet_yaml = tmp_path / "fleet.yaml"
+    fleet_yaml.write_text(
+        f'organization: TestOrg\nprojects:\n  - project_id: p1\n    name: Shop\n    source_uri: "{BENCHMARK_DIR.as_posix()}"\n',
+        encoding="utf-8",
+    )
+    fleet_res = runner.invoke(app, ["integrate", "fleet", str(fleet_yaml)], env={"COLUMNS": "180"})
+    assert fleet_res.exit_code == 0
+    assert "Fleet Readiness Overview" in fleet_res.stdout
+    assert "BLOCKED" in fleet_res.stdout
+
+
 
 
 

@@ -396,3 +396,122 @@ def test_nextjs_frontend_and_platform_docker_stack_security() -> None:
     audit = ContainerConfigAuditor().audit(REPO_ROOT / "web")
     high_or_crit = [i for i in audit.issues if i.severity in {"critical", "high"}]
     assert high_or_crit == [], f"Unexpected container issues in web/: {high_or_crit}"
+
+
+def test_phase12_webhooks_schedules_notifications_and_fleet_api(tmp_path: Path) -> None:
+    import hashlib
+    import hmac
+    import json
+
+    db_file = (tmp_path / "phase12_web.db").as_posix()
+    webhook_secret = "phase12-gh-secret"
+    app = create_app(
+        WebSettings(
+            database_url=f"sqlite:///{db_file}",
+            artifact_dir=tmp_path / "artifacts",
+            jwt_secret="phase12-jwt-secret-key-with-high-entropy-987654321",
+            github_webhook_secret=webhook_secret,
+            celery_enabled=False,
+        )
+    )
+    client = TestClient(app)
+
+    tok = client.post(
+        "/api/v1/auth/register",
+        json={"email": "ops@acme.io", "password": "Password123!", "full_name": "Ops Lead"},
+    ).json()["access_token"]
+    headers = _auth_headers(tok)
+
+    # Register project named to match incoming GitHub repository webhook
+    proj = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={
+            "name": "acme/vulnerable-shop",
+            "source_type": "local",
+            "source_uri": str(BENCHMARK_DIR),
+        },
+    ).json()
+    proj_id = proj["id"]
+
+    # 1. GitHub Webhook rejects invalid signature and accepts valid HMAC-SHA256 payload
+    payload_bytes = json.dumps(
+        {
+            "ref": "refs/heads/main",
+            "after": "deadbeef1234",
+            "repository": {"full_name": "acme/vulnerable-shop", "default_branch": "main"},
+            "sender": {"login": "ci-bot"},
+        }
+    ).encode("utf-8")
+    bad_wh = client.post(
+        "/api/v1/webhooks/github",
+        content=payload_bytes,
+        headers={
+            "Content-Type": "application/json",
+            "X-GitHub-Event": "push",
+            "X-Hub-Signature-256": "sha256=invalid",
+        },
+    )
+    assert bad_wh.status_code == 401
+
+    good_sig = "sha256=" + hmac.new(webhook_secret.encode("utf-8"), payload_bytes, hashlib.sha256).hexdigest()
+    good_wh = client.post(
+        "/api/v1/webhooks/github",
+        content=payload_bytes,
+        headers={
+            "Content-Type": "application/json",
+            "X-GitHub-Event": "push",
+            "X-Hub-Signature-256": good_sig,
+        },
+    )
+    assert good_wh.status_code == 200
+    wh_data = good_wh.json()
+    assert wh_data["matched_projects"] == 1
+    assert len(wh_data["triggered_scans"]) == 1
+
+    # 2. Schedule CRUD + due execution
+    bad_sched = client.post(
+        f"/api/v1/projects/{proj_id}/schedules",
+        headers=headers,
+        json={"cron_expression": "not-a-cron"},
+    )
+    assert bad_sched.status_code == 422
+
+    sched = client.post(
+        f"/api/v1/projects/{proj_id}/schedules",
+        headers=headers,
+        json={"cron_expression": "@daily", "mode": "standard"},
+    )
+    assert sched.status_code == 201
+    sched_id = sched.json()["id"]
+    assert len(client.get(f"/api/v1/projects/{proj_id}/schedules", headers=headers).json()) == 1
+
+    run_due = client.post("/api/v1/schedules/run-due", headers=headers)
+    assert run_due.status_code == 200
+    assert run_due.json()["triggered_count"] == 1
+
+    assert client.delete(f"/api/v1/projects/{proj_id}/schedules/{sched_id}", headers=headers).status_code == 204
+
+    # 3. Notification channel CRUD
+    ch = client.post(
+        f"/api/v1/projects/{proj_id}/notifications",
+        headers=headers,
+        json={
+            "channel_type": "slack",
+            "target": "https://hooks.slack.test/services/abc",
+            "trigger": "blocked_only",
+        },
+    )
+    assert ch.status_code == 201
+    ch_id = ch.json()["id"]
+    assert len(client.get(f"/api/v1/projects/{proj_id}/notifications", headers=headers).json()) == 1
+    assert client.delete(f"/api/v1/projects/{proj_id}/notifications/{ch_id}", headers=headers).status_code == 204
+
+    # 4. Fleet overview across authorized projects
+    fleet = client.get("/api/v1/fleet/overview", headers=headers)
+    assert fleet.status_code == 200
+    f_data = fleet.json()
+    assert f_data["total_projects"] == 1
+    assert f_data["scanned_projects"] == 1
+    assert f_data["verdict_counts"].get("BLOCKED") == 1
+    assert "security" in f_data["layer_failure_heatmap"]
