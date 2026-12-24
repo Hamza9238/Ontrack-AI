@@ -1,0 +1,61 @@
+"""Phase 12 Production Integrations: GitHub, Cloud Read-Only, CI/CD Gates, Scheduler, Notifications, and Fleet Management."""
+
+from ontrack.integrations.cloud import (
+    AwsReadOnlyConnector,
+    AzureReadOnlyConnector,
+    CloudReadOnlyConnector,
+    CloudSnapshotFileConnector,
+    GcpReadOnlyConnector,
+    get_cloud_connector,
+)
+from ontrack.integrations.github import (
+    GitHubIntegrationClient,
+    format_pr_comment,
+    parse_github_webhook,
+    verify_github_signature,
+)
+from ontrack.integrations.models import (
+    CloudInspectionResult,
+    FleetManifest,
+    FleetProjectEntry,
+    FleetProjectResult,
+    FleetReadinessReport,
+    GitHubPublishResult,
+    GitHubWebhookEvent,
+    NotificationChannelConfig,
+    NotificationChannelType,
+    NotificationDeliveryResult,
+    NotificationTrigger,
+    ReleaseGatePolicy,
+    ReleaseGateResult,
+    ScheduledScanJob,
+    ScheduledScanRunResult,
+)
+
+__all__ = [
+    "AwsReadOnlyConnector",
+    "AzureReadOnlyConnector",
+    "CloudInspectionResult",
+    "CloudReadOnlyConnector",
+    "CloudSnapshotFileConnector",
+    "FleetManifest",
+    "FleetProjectEntry",
+    "FleetProjectResult",
+    "FleetReadinessReport",
+    "GcpReadOnlyConnector",
+    "GitHubIntegrationClient",
+    "GitHubPublishResult",
+    "GitHubWebhookEvent",
+    "NotificationChannelConfig",
+    "NotificationChannelType",
+    "NotificationDeliveryResult",
+    "NotificationTrigger",
+    "ReleaseGatePolicy",
+    "ReleaseGateResult",
+    "ScheduledScanJob",
+    "ScheduledScanRunResult",
+    "format_pr_comment",
+    "get_cloud_connector",
+    "parse_github_webhook",
+    "verify_github_signature",
+]
