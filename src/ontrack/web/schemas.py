@@ -218,3 +218,51 @@ class RemediationSessionResponse(BaseModel):
     patch_success_rate_pct: float
     created_at: datetime
     report: dict[str, Any]
+
+
+class ScheduleCreateRequest(BaseModel):
+    cron_expression: str = Field(min_length=5, max_length=64)
+    mode: Literal["standard", "multi_agent"] = "standard"
+    all_phases: bool = False
+    enabled: bool = True
+
+
+class ScheduleResponse(BaseModel):
+    id: str
+    project_id: str
+    cron_expression: str
+    mode: str
+    all_phases: bool
+    enabled: bool
+    last_run_at: datetime | None = None
+    next_run_at: datetime | None = None
+    created_at: datetime
+
+
+class NotificationChannelCreateRequest(BaseModel):
+    channel_type: Literal["slack", "webhook", "teams", "email"]
+    target: str = Field(min_length=3, max_length=1024)
+    trigger: Literal["always", "blocked_only", "verdict_changed", "critical_or_high"] = "always"
+    enabled: bool = True
+
+
+class NotificationChannelResponse(BaseModel):
+    id: str
+    project_id: str
+    channel_type: str
+    target: str
+    trigger: str
+    enabled: bool
+    created_at: datetime
+
+
+class FleetOverviewResponse(BaseModel):
+    total_projects: int
+    scanned_projects: int
+    unscanned_projects: int
+    verdict_counts: dict[str, int]
+    total_findings: int
+    total_critical: int
+    total_high: int
+    layer_failure_heatmap: dict[str, int]
+    projects: list[ProjectResponse]

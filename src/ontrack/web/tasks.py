@@ -10,8 +10,15 @@ from pathlib import Path
 from celery import Celery
 
 from ontrack.agents.workflow import MultiAgentWorkflow
+from ontrack.integrations.scheduler import CronExpression
 from ontrack.orchestrator.engine import AuditOrchestrator
-from ontrack.web.database import ProjectModel, ScanModel, build_engine, create_session_factory
+from ontrack.web.database import (
+    ProjectModel,
+    ScanModel,
+    ScanScheduleModel,
+    build_engine,
+    create_session_factory,
+)
 from ontrack.web.storage import persist_assessment_report, persist_multi_agent_report
 
 logger = logging.getLogger(__name__)
@@ -29,6 +36,12 @@ celery_app.conf.update(
     timezone="UTC",
     enable_utc=True,
     task_track_started=True,
+    beat_schedule={
+        "ontrack-dispatch-due-scans": {
+            "task": "ontrack.run_due_schedules_task",
+            "schedule": 60.0,
+        }
+    },
 )
 
 
@@ -90,3 +103,59 @@ def execute_scan_job(scan_id: str, database_url: str, artifact_dir: str) -> str:
 def run_scan_task(scan_id: str, database_url: str, artifact_dir: str) -> str:
     """Celery worker entry point for asynchronous long-running 14-layer assessments."""
     return execute_scan_job(scan_id, database_url, artifact_dir)
+
+
+def execute_due_schedules(
+    database_url: str,
+    artifact_dir: str,
+    *,
+    now: datetime | None = None,
+    allowed_project_ids: set[str] | None = None,
+) -> list[str]:
+    """Find enabled ScanScheduleModel rows due at `now`, trigger scans, and advance next_run_at."""
+    import uuid
+    from sqlalchemy import select
+
+    ref_now = now or datetime.now(timezone.utc)
+    engine = build_engine(database_url)
+    SessionLocal = create_session_factory(engine)
+    triggered_scan_ids: list[str] = []
+    try:
+        with SessionLocal() as db:
+            schedules = db.scalars(
+                select(ScanScheduleModel).where(ScanScheduleModel.enabled.is_(True))
+            ).all()
+            for sched in schedules:
+                if allowed_project_ids is not None and sched.project_id not in allowed_project_ids:
+                    continue
+                cron = CronExpression.parse(sched.cron_expression)
+                if not cron.is_due(sched.last_run_at, ref_now):
+                    continue
+                scan = ScanModel(
+                    id=f"SCN-{uuid.uuid4().hex[:10].upper()}",
+                    project_id=sched.project_id,
+                    mode=sched.mode,
+                    status="queued",
+                    options_json={"all_phases": sched.all_phases, "scheduled": True},
+                )
+                db.add(scan)
+                sched.last_run_at = ref_now
+                sched.next_run_at = cron.next_run_after(ref_now)
+                db.commit()
+                execute_scan_job(scan.id, database_url, artifact_dir)
+                triggered_scan_ids.append(scan.id)
+    finally:
+        engine.dispose()
+    return triggered_scan_ids
+
+
+@celery_app.task(name="ontrack.run_due_schedules_task")
+def run_due_schedules_task(database_url: str | None = None, artifact_dir: str | None = None) -> list[str]:
+    """Celery Beat periodic worker task that runs all due scheduled scans."""
+    from ontrack.web.config import WebSettings
+
+    cfg = WebSettings()
+    return execute_due_schedules(
+        database_url or cfg.database_url,
+        artifact_dir or str(cfg.artifact_dir),
+    )

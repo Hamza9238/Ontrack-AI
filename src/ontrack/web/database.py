@@ -91,6 +91,12 @@ class ProjectModel(Base):
     remediation_sessions: Mapped[list["RemediationSessionModel"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    schedules: Mapped[list["ScanScheduleModel"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    notification_channels: Mapped[list["NotificationChannelModel"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
 
 
 class ScanModel(Base):
@@ -273,6 +279,50 @@ class RemediationSessionModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True, nullable=False)
 
     project: Mapped["ProjectModel"] = relationship(back_populates="remediation_sessions")
+
+
+class ScanScheduleModel(Base):
+    """Recurring cron schedule bound to a tracked project."""
+
+    __tablename__ = "scan_schedules"
+    __table_args__ = (
+        Index("ix_schedules_project_enabled", "project_id", "enabled"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String(48), ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    cron_expression: Mapped[str] = mapped_column(String(64), nullable=False)
+    mode: Mapped[str] = mapped_column(String(32), default="standard", nullable=False)
+    all_phases: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    project: Mapped["ProjectModel"] = relationship(back_populates="schedules")
+
+
+class NotificationChannelModel(Base):
+    """Outbound Slack, Teams, Webhook, or SMTP Email alert channel for a project."""
+
+    __tablename__ = "notification_channels"
+    __table_args__ = (
+        Index("ix_notifications_project_enabled", "project_id", "enabled"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String(48), ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    channel_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    target: Mapped[str] = mapped_column(Text, nullable=False)
+    trigger: Mapped[str] = mapped_column(String(32), default="always", nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    project: Mapped["ProjectModel"] = relationship(back_populates="notification_channels")
 
 
 def build_engine(database_url: str) -> Engine:

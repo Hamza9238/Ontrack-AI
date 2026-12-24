@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Generator
+from datetime import datetime, timezone
 import logging
 from pathlib import Path
 import time
@@ -28,6 +30,8 @@ from sqlalchemy.orm import Session
 
 from ontrack import __version__
 from ontrack.domain.layers import AGENT_REGISTRY, LAYER_CATALOG
+from ontrack.integrations.github import parse_github_webhook, verify_github_signature
+from ontrack.integrations.scheduler import CronExpression
 from ontrack.remediation.engine import RemediationEngine
 from ontrack.web.auth import (
     create_token,
@@ -42,9 +46,11 @@ from ontrack.web.database import (
     EvidenceRecordModel,
     FindingModel,
     LayerResultModel,
+    NotificationChannelModel,
     ProjectModel,
     RemediationSessionModel,
     ScanModel,
+    ScanScheduleModel,
     UserModel,
     build_engine,
     create_session_factory,
@@ -54,8 +60,11 @@ from ontrack.web.schemas import (
     AIInterpretationResponse,
     EvidenceRecordResponse,
     FindingResponse,
+    FleetOverviewResponse,
     LayerResultResponse,
     LoginRequest,
+    NotificationChannelCreateRequest,
+    NotificationChannelResponse,
     ProjectCreateRequest,
     ProjectResponse,
     ProjectUpdateRequest,
@@ -68,11 +77,13 @@ from ontrack.web.schemas import (
     ScanDiffResponse,
     ScanSummaryResponse,
     ScanTriggerRequest,
+    ScheduleCreateRequest,
+    ScheduleResponse,
     TokenResponse,
     UserResponse,
 )
 from ontrack.web.storage import persist_remediation_session
-from ontrack.web.tasks import execute_scan_job, run_scan_task
+from ontrack.web.tasks import execute_due_schedules, execute_scan_job, run_scan_task
 
 logger = logging.getLogger(__name__)
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -903,5 +914,306 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
             .order_by(RemediationSessionModel.created_at.desc())
         ).all()
         return [_remediation_to_response(r) for r in rows]
+
+    # ---- Phase 12 Production Integrations: Webhooks, Schedules, Notifications & Fleet ----
+    @app.post("/api/v1/webhooks/github")
+    async def github_webhook(
+        request: Request,
+        background_tasks: BackgroundTasks,
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        """Receive HMAC-SHA256 verified GitHub push/PR webhooks and trigger scans for matching projects."""
+        if not cfg.github_webhook_secret:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="GitHub webhook secret is not configured on this server.",
+            )
+        raw_body = await request.body()
+        sig_header = request.headers.get("X-Hub-Signature-256")
+        if not verify_github_signature(raw_body, sig_header, cfg.github_webhook_secret):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid GitHub webhook signature.",
+            )
+
+        payload = await request.json()
+        event_type = request.headers.get("X-GitHub-Event", "push")
+        delivery_id = request.headers.get("X-GitHub-Delivery", "")
+        event = parse_github_webhook(event_type, payload, delivery_id=delivery_id)
+        if event.event_type == "ping":
+            return {"status": "pong", "repository": event.repository}
+
+        all_projects = db.scalars(select(ProjectModel)).all()
+        repo_lower = event.repository.lower()
+        matched = [
+            p
+            for p in all_projects
+            if repo_lower and (repo_lower in p.source_uri.lower() or repo_lower == p.name.lower())
+        ]
+        triggered: list[str] = []
+        for proj in matched:
+            scan = ScanModel(
+                id=f"SCN-{uuid.uuid4().hex[:10].upper()}",
+                project_id=proj.id,
+                mode="standard",
+                status="queued",
+                options_json={
+                    "trigger": f"github:{event.event_type}",
+                    "commit_sha": event.commit_sha,
+                    "pr_number": event.pr_number,
+                    "branch": event.branch,
+                },
+            )
+            db.add(scan)
+            db.commit()
+            if cfg.celery_enabled:
+                run_scan_task.delay(scan.id, cfg.database_url, str(cfg.artifact_dir))
+            elif proj.source_type == "local" and Path(proj.source_uri).exists():
+                execute_scan_job(scan.id, cfg.database_url, str(cfg.artifact_dir))
+            else:
+                background_tasks.add_task(
+                    execute_scan_job, scan.id, cfg.database_url, str(cfg.artifact_dir)
+                )
+            triggered.append(scan.id)
+
+        return {
+            "status": "accepted",
+            "event": event.event_type,
+            "repository": event.repository,
+            "branch": event.branch,
+            "commit_sha": event.commit_sha,
+            "matched_projects": len(matched),
+            "triggered_scans": triggered,
+        }
+
+    @app.post(
+        "/api/v1/projects/{project_id}/schedules",
+        response_model=ScheduleResponse,
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_schedule(
+        project_id: str,
+        req: ScheduleCreateRequest,
+        user: UserModel = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> ScheduleResponse:
+        project = _get_authorized_project(db, project_id, user, require_write=True)
+        try:
+            cron = CronExpression.parse(req.cron_expression)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        now_utc = datetime.now(timezone.utc)
+        sched = ScanScheduleModel(
+            id=f"SCH-{uuid.uuid4().hex[:10].upper()}",
+            project_id=project.id,
+            cron_expression=req.cron_expression.strip(),
+            mode=req.mode,
+            all_phases=req.all_phases,
+            enabled=req.enabled,
+            next_run_at=cron.next_run_after(now_utc),
+        )
+        db.add(sched)
+        db.commit()
+        db.refresh(sched)
+        return ScheduleResponse(
+            id=sched.id,
+            project_id=sched.project_id,
+            cron_expression=sched.cron_expression,
+            mode=sched.mode,
+            all_phases=sched.all_phases,
+            enabled=sched.enabled,
+            last_run_at=sched.last_run_at,
+            next_run_at=sched.next_run_at,
+            created_at=sched.created_at,
+        )
+
+    @app.get(
+        "/api/v1/projects/{project_id}/schedules",
+        response_model=list[ScheduleResponse],
+    )
+    def list_schedules(
+        project_id: str,
+        user: UserModel = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> list[ScheduleResponse]:
+        _get_authorized_project(db, project_id, user, require_write=False)
+        rows = db.scalars(
+            select(ScanScheduleModel)
+            .where(ScanScheduleModel.project_id == project_id)
+            .order_by(ScanScheduleModel.created_at.desc())
+        ).all()
+        return [
+            ScheduleResponse(
+                id=s.id,
+                project_id=s.project_id,
+                cron_expression=s.cron_expression,
+                mode=s.mode,
+                all_phases=s.all_phases,
+                enabled=s.enabled,
+                last_run_at=s.last_run_at,
+                next_run_at=s.next_run_at,
+                created_at=s.created_at,
+            )
+            for s in rows
+        ]
+
+    @app.delete("/api/v1/projects/{project_id}/schedules/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_schedule(
+        project_id: str,
+        schedule_id: str,
+        user: UserModel = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> Response:
+        _get_authorized_project(db, project_id, user, require_write=True)
+        sched = db.get(ScanScheduleModel, schedule_id)
+        if sched is None or sched.project_id != project_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Schedule not found.")
+        db.delete(sched)
+        db.commit()
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.post("/api/v1/schedules/run-due")
+    def trigger_due_schedules(
+        user: UserModel = Depends(require_roles("admin", "member")),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        stmt = select(ProjectModel.id)
+        if user.role != "admin":
+            stmt = stmt.where(ProjectModel.owner_id == user.id)
+        allowed_ids = set(db.scalars(stmt).all())
+        scan_ids = execute_due_schedules(
+            cfg.database_url,
+            str(cfg.artifact_dir),
+            allowed_project_ids=allowed_ids,
+        )
+        return {"triggered_count": len(scan_ids), "scan_ids": scan_ids}
+
+    @app.post(
+        "/api/v1/projects/{project_id}/notifications",
+        response_model=NotificationChannelResponse,
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_notification_channel(
+        project_id: str,
+        req: NotificationChannelCreateRequest,
+        user: UserModel = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> NotificationChannelResponse:
+        project = _get_authorized_project(db, project_id, user, require_write=True)
+        ch = NotificationChannelModel(
+            id=f"NTF-{uuid.uuid4().hex[:10].upper()}",
+            project_id=project.id,
+            channel_type=req.channel_type,
+            target=req.target.strip(),
+            trigger=req.trigger,
+            enabled=req.enabled,
+        )
+        db.add(ch)
+        db.commit()
+        db.refresh(ch)
+        return NotificationChannelResponse(
+            id=ch.id,
+            project_id=ch.project_id,
+            channel_type=ch.channel_type,
+            target=ch.target,
+            trigger=ch.trigger,
+            enabled=ch.enabled,
+            created_at=ch.created_at,
+        )
+
+    @app.get(
+        "/api/v1/projects/{project_id}/notifications",
+        response_model=list[NotificationChannelResponse],
+    )
+    def list_notification_channels(
+        project_id: str,
+        user: UserModel = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> list[NotificationChannelResponse]:
+        _get_authorized_project(db, project_id, user, require_write=False)
+        rows = db.scalars(
+            select(NotificationChannelModel)
+            .where(NotificationChannelModel.project_id == project_id)
+            .order_by(NotificationChannelModel.created_at.desc())
+        ).all()
+        return [
+            NotificationChannelResponse(
+                id=c.id,
+                project_id=c.project_id,
+                channel_type=c.channel_type,
+                target=c.target,
+                trigger=c.trigger,
+                enabled=c.enabled,
+                created_at=c.created_at,
+            )
+            for c in rows
+        ]
+
+    @app.delete(
+        "/api/v1/projects/{project_id}/notifications/{channel_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+    )
+    def delete_notification_channel(
+        project_id: str,
+        channel_id: str,
+        user: UserModel = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> Response:
+        _get_authorized_project(db, project_id, user, require_write=True)
+        ch = db.get(NotificationChannelModel, channel_id)
+        if ch is None or ch.project_id != project_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification channel not found.")
+        db.delete(ch)
+        db.commit()
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.get("/api/v1/fleet/overview", response_model=FleetOverviewResponse)
+    def fleet_overview(
+        user: UserModel = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> FleetOverviewResponse:
+        """Multi-project fleet readiness matrix across all projects authorized for the current user."""
+        stmt = select(ProjectModel).order_by(ProjectModel.created_at.desc())
+        if user.role != "admin":
+            stmt = stmt.where(ProjectModel.owner_id == user.id)
+        projects = db.scalars(stmt).all()
+
+        verdict_counts: Counter[str] = Counter()
+        layer_failures: Counter[str] = Counter()
+        total_findings = total_crit = total_high = scanned = 0
+        proj_responses: list[ProjectResponse] = []
+
+        for proj in projects:
+            resp = _project_to_response(db, proj)
+            proj_responses.append(resp)
+            if resp.latest_scan_id:
+                latest_scan = db.get(ScanModel, resp.latest_scan_id)
+                if latest_scan and latest_scan.status == "completed":
+                    scanned += 1
+                    if latest_scan.verdict:
+                        verdict_counts[latest_scan.verdict] += 1
+                    total_findings += latest_scan.findings_total
+                    total_crit += latest_scan.critical_count
+                    total_high += latest_scan.high_count
+                    failed_lr = db.scalars(
+                        select(LayerResultModel.layer).where(
+                            LayerResultModel.scan_id == latest_scan.id,
+                            LayerResultModel.status == "FAIL",
+                        )
+                    ).all()
+                    for layer_name in failed_lr:
+                        layer_failures[layer_name] += 1
+
+        return FleetOverviewResponse(
+            total_projects=len(projects),
+            scanned_projects=scanned,
+            unscanned_projects=len(projects) - scanned,
+            verdict_counts=dict(verdict_counts),
+            total_findings=total_findings,
+            total_critical=total_crit,
+            total_high=total_high,
+            layer_failure_heatmap=dict(layer_failures.most_common()),
+            projects=proj_responses,
+        )
 
     return app

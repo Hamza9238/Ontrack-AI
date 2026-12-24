@@ -51,4 +51,7 @@ class WebSettings(BaseModel):
     celery_enabled: bool = Field(
         default_factory=lambda: os.environ.get("ONTRACK_CELERY_ENABLED", "false").lower() == "true"
     )
+    github_webhook_secret: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_GITHUB_WEBHOOK_SECRET", "")
+    )
     allow_local_paths: bool = True
