@@ -3,148 +3,332 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OnTrack AI — 14-Layer Engineering Audit & Production Readiness Dashboard</title>
+  <title>OnTrack AI™ — 14-Layer Engineering Verification Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #0b1120;
-      --surface: #111827;
-      --surface-alt: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --pass: #22c55e;
-      --fail: #ef4444;
-      --partial: #f59e0b;
-      --untested: #64748b;
+      --bg-canvas: #090a0d;
+      --surface-1: #111318;
+      --surface-2: #171a22;
+      --surface-well: #06070a;
+      --line-subtle: #232834;
+      --line-strong: #353d4e;
+      --ink-1: #f3f5f8;
+      --ink-2: #b2bac9;
+      --ink-3: #7a8496;
+      --signal-pass: #34d399;
+      --signal-fail: #f43f5e;
+      --signal-warn: #f59e0b;
+      --signal-info: #94a3b8;
+      --signal-ai: #a78bfa;
+      --ease-out-expo: cubic-bezier(0.23, 1, 0.32, 1);
+      --ease-out-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+      --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
+      --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
     }
+
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; background: var(--surface); border-bottom: 1px solid var(--border); }
-    .brand { font-weight: 700; font-size: 1.15rem; color: var(--accent); }
-    main { max-width: 1320px; margin: 0 auto; padding: 1.5rem; display: grid; gap: 1.25rem; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; }
+    html { background: var(--bg-canvas); color: var(--ink-1); color-scheme: dark; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg-canvas);
+      background-image: radial-gradient(rgba(243, 245, 248, 0.045) 1px, transparent 1px);
+      background-size: 24px 24px;
+      color: var(--ink-1);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.025em; text-wrap: balance; margin: 0; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    :focus-visible { outline: 2px solid var(--ink-1); outline-offset: 2px; }
+
+    header {
+      position: sticky; top: 0; z-index: 20;
+      display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+      padding: 0.85rem 1.5rem;
+      background: rgba(17, 19, 24, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line-subtle);
+    }
+    .brand-wrap { display: flex; align-items: center; gap: 0.75rem; }
+    .brand-mark {
+      width: 32px; height: 32px; border-radius: 8px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid var(--line-strong); background: var(--surface-2);
+      font-family: var(--font-mono); font-size: 0.75rem; font-weight: 600; color: var(--signal-pass);
+    }
+    .brand-title { font-family: var(--font-display); font-weight: 700; font-size: 1rem; color: var(--ink-1); }
+    .brand-sub { font-size: 0.75rem; color: var(--ink-3); display: block; }
+
+    main { max-width: 1280px; margin: 0 auto; padding: 1.75rem 1.5rem 3rem; display: grid; gap: 1.5rem; }
+
+    .card {
+      background: var(--surface-1);
+      border: 1px solid var(--line-subtle);
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+    .well {
+      background: var(--surface-well);
+      border: 1px solid var(--line-subtle);
+      border-radius: 9px;
+      padding: 0.9rem;
+    }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
-    .layer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.75rem; }
-    .badge { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
-    .badge-PASS, .badge-READY { background: rgba(34,197,94,0.18); color: var(--pass); }
-    .badge-FAIL, .badge-BLOCKED, .badge-critical { background: rgba(239,68,68,0.18); color: var(--fail); }
-    .badge-PARTIAL, .badge-CONDITIONAL, .badge-high, .badge-medium { background: rgba(245,158,11,0.18); color: var(--partial); }
-    .badge-NOT_TESTED, .badge-NOT_APPLICABLE, .badge-NEEDS_VERIFICATION, .badge-low { background: rgba(100,116,139,0.22); color: #cbd5e1; }
-    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.25rem; }
-    input, select { width: 100%; padding: 0.55rem 0.75rem; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 6px; color: var(--text); margin-bottom: 0.75rem; }
-    button { cursor: pointer; padding: 0.55rem 1rem; border: none; border-radius: 6px; background: var(--accent); color: #0f172a; font-weight: 600; }
-    button.secondary { background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); }
-    .tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
-    pre { background: #020617; padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-size: 0.8rem; border: 1px solid var(--border); }
-    .muted { color: var(--muted); font-size: 0.875rem; }
-    .hidden { display: none; }
-    .error-msg { color: #fca5a5; font-size: 0.875rem; margin-top: 0.5rem; }
+    .layer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 0.75rem; }
+
+    /* Signature 14-Layer Telemetry Rail */
+    .rail-grid {
+      display: grid;
+      grid-template-columns: repeat(14, minmax(0, 1fr));
+      gap: 6px;
+      margin-top: 0.6rem;
+    }
+    @media (max-width: 720px) { .rail-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+    .rail-seg {
+      display: flex; flex-direction: column; align-items: center; gap: 5px;
+      padding: 7px 4px; border-radius: 6px;
+      border: 1px solid var(--line-subtle); background: var(--surface-well);
+      cursor: pointer; color: var(--ink-2);
+      transition: transform 120ms var(--ease-out-expo), border-color 160ms var(--ease-out-expo), background-color 160ms var(--ease-out-expo);
+    }
+    .rail-seg.active { border-color: var(--ink-1); background: var(--surface-2); }
+    .rail-bar { width: 100%; height: 7px; border-radius: 2px; }
+    .rail-PASS { background: var(--signal-pass); }
+    .rail-FAIL { background: var(--signal-fail); }
+    .rail-PARTIAL { background: var(--signal-warn); }
+    .rail-NOT_TESTED { background: rgba(148, 163, 184, 0.55); }
+    .rail-NOT_APPLICABLE { background: var(--line-strong); }
+    .rail-INCONCLUSIVE { background: var(--signal-ai); }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 0.35rem;
+      padding: 0.2rem 0.55rem; border-radius: 999px;
+      border: 1px solid transparent;
+      font-family: var(--font-mono); font-size: 0.68rem; font-weight: 600; text-transform: uppercase;
+      font-variant-numeric: tabular-nums;
+    }
+    .badge-PASS, .badge-READY, .badge-verified_fixed { background: rgba(52,211,153,0.14); border-color: rgba(52,211,153,0.4); color: var(--signal-pass); }
+    .badge-FAIL, .badge-BLOCKED, .badge-critical, .badge-regression_rolled_back { background: rgba(244,63,94,0.14); border-color: rgba(244,63,94,0.45); color: var(--signal-fail); }
+    .badge-PARTIAL, .badge-CONDITIONAL, .badge-high, .badge-medium { background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.4); color: var(--signal-warn); }
+    .badge-NOT_TESTED, .badge-NOT_APPLICABLE, .badge-NEEDS_VERIFICATION, .badge-low, .badge-UNSCANNED { background: var(--surface-2); border-color: var(--line-strong); color: var(--ink-2); }
+    .badge-INCONCLUSIVE { background: rgba(167,139,250,0.14); border-color: rgba(167,139,250,0.45); color: var(--signal-ai); }
+
+    label { display: block; font-size: 0.78rem; font-weight: 500; color: var(--ink-2); margin-bottom: 0.3rem; }
+    input, select {
+      width: 100%; padding: 0.55rem 0.75rem;
+      background: var(--surface-well); border: 1px solid var(--line-subtle);
+      border-radius: 7px; color: var(--ink-1); font-family: inherit; font-size: 0.85rem;
+      margin-bottom: 0.75rem;
+      transition: border-color 150ms var(--ease-out-expo);
+    }
+    input:focus, select:focus { border-color: var(--line-strong); }
+
+    button {
+      cursor: pointer; padding: 0.5rem 0.9rem; border-radius: 7px;
+      border: 1px solid transparent; background: var(--ink-1); color: var(--bg-canvas);
+      font-family: var(--font-sans); font-size: 0.78rem; font-weight: 600;
+      transition: transform 120ms var(--ease-out-expo), background-color 160ms var(--ease-out-expo), border-color 160ms var(--ease-out-expo), opacity 160ms var(--ease-out-expo);
+    }
+    button:active:not(:disabled) { transform: scale(0.98); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.secondary { background: var(--surface-2); color: var(--ink-1); border-color: var(--line-subtle); }
+    button.accent-pass { background: var(--signal-pass); color: var(--bg-canvas); }
+    button.accent-ai { background: rgba(167,139,250,0.15); color: var(--signal-ai); border-color: rgba(167,139,250,0.45); }
+
+    .segmented {
+      display: inline-flex; gap: 4px; padding: 3px;
+      background: var(--surface-well); border: 1px solid var(--line-subtle); border-radius: 8px;
+    }
+    .segmented button { background: transparent; color: var(--ink-2); padding: 0.38rem 0.75rem; }
+    .segmented button.active { background: var(--ink-1); color: var(--bg-canvas); }
+    .segmented button.active-pass { background: var(--signal-pass); color: var(--bg-canvas); }
+    .segmented button.active-ai { background: var(--signal-ai); color: var(--bg-canvas); }
+
+    /* Tactile toggle switches */
+    .switch-btn {
+      width: 34px; height: 19px; padding: 2px; border-radius: 999px;
+      background: var(--line-strong); border: none;
+      display: inline-flex; align-items: center; flex-shrink: 0;
+      transition: background-color 150ms var(--ease-out-expo);
+    }
+    .switch-btn[aria-checked="true"] { background: var(--signal-pass); }
+    .switch-knob {
+      width: 15px; height: 15px; border-radius: 999px; background: var(--bg-canvas);
+      transform: translateX(0); transition: transform 160ms var(--ease-out-expo);
+    }
+    .switch-btn[aria-checked="true"] .switch-knob { transform: translateX(15px); }
+
+    pre {
+      background: var(--bg-canvas); padding: 0.75rem; border-radius: 7px;
+      overflow-x: auto; font-family: var(--font-mono); font-size: 0.76rem; line-height: 1.5;
+      border: 1px solid var(--line-subtle); margin: 0.6rem 0 0;
+    }
+    .diff-add { background: rgba(52,211,153,0.12); color: var(--signal-pass); display: block; padding: 0 4px; }
+    .diff-del { background: rgba(244,63,94,0.12); color: var(--signal-fail); display: block; padding: 0 4px; }
+    .diff-hunk { color: var(--signal-warn); display: block; padding: 0 4px; }
+    .diff-meta { color: var(--ink-3); font-weight: 600; display: block; padding: 0 4px; }
+    .diff-ctx { color: var(--ink-2); display: block; padding: 0 4px; }
+
+    .muted { color: var(--ink-2); font-size: 0.82rem; }
+    .subtle { color: var(--ink-3); font-size: 0.76rem; }
+    .hidden { display: none !important; }
+    .error-msg { color: var(--signal-fail); font-size: 0.8rem; margin-top: 0.5rem; }
+
+    @keyframes panelReveal {
+      from { opacity: 0; transform: translateY(4px) scale(0.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .reveal { animation: panelReveal 200ms var(--ease-out-expo) both; }
+
+    .card-lift { transition: transform 180ms var(--ease-out-expo), border-color 180ms var(--ease-out-expo); }
+    @media (hover: hover) and (pointer: fine) {
+      .card-lift:hover { transform: translateY(-1px); border-color: var(--line-strong); }
+      button.secondary:hover:not(:disabled) { border-color: var(--line-strong); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .reveal { animation: none; transition: opacity 120ms ease-out; }
+      .card-lift:hover, button:active { transform: none; }
+    }
   </style>
 </head>
 <body>
   <header>
-    <div>
-      <span class="brand">OnTrack AI™</span>
-      <span class="muted"> — 14-Layer Engineering Audit & Production Readiness Platform</span>
+    <div class="brand-wrap">
+      <span class="brand-mark" aria-hidden="true">14</span>
+      <div>
+        <span class="brand-title">OnTrack AI™</span>
+        <span class="brand-sub">14-Layer Evidence-Backed Verification Console</span>
+      </div>
     </div>
-    <div id="user-bar" class="muted">Not signed in</div>
+    <div id="user-bar" class="subtle" aria-live="polite">Not signed in</div>
   </header>
 
   <main>
-    <section id="auth-section" class="card grid-2" aria-label="Authentication">
-      <form id="login-form">
-        <h2>Sign In</h2>
-        <label for="login-email">Email Address</label>
+    <section id="auth-section" class="reveal grid-2" aria-label="Authentication">
+      <form id="login-form" class="card">
+        <h2 style="margin-bottom:0.25rem;">Sign In</h2>
+        <p class="subtle" style="margin:0 0 1rem;">Access your projects, 14-layer audit history, and remediation approvals.</p>
+        <label for="login-email">Work email</label>
         <input id="login-email" type="email" required autocomplete="email" placeholder="engineer@company.com" />
         <label for="login-password">Password</label>
-        <input id="login-password" type="password" required minlength="8" autocomplete="current-password" />
-        <button type="submit">Sign In</button>
+        <input id="login-password" type="password" required minlength="8" autocomplete="current-password" placeholder="Minimum 8 characters" />
+        <button type="submit" style="width:100%;">Sign In to Console</button>
         <div id="login-error" class="error-msg" role="alert"></div>
       </form>
-      <form id="register-form">
-        <h2>Create Account</h2>
-        <label for="reg-name">Full Name</label>
+      <form id="register-form" class="card">
+        <h2 style="margin-bottom:0.25rem;">Create Workspace Account</h2>
+        <p class="subtle" style="margin:0 0 1rem;">First registered account bootstraps with platform admin permissions.</p>
+        <label for="reg-name">Full name</label>
         <input id="reg-name" type="text" required placeholder="Alex Rivera" />
-        <label for="reg-email">Email Address</label>
+        <label for="reg-email">Work email</label>
         <input id="reg-email" type="email" required autocomplete="email" placeholder="alex@company.com" />
-        <label for="reg-password">Password (min 8 chars)</label>
+        <label for="reg-password">Password (min 8 characters)</label>
         <input id="reg-password" type="password" required minlength="8" autocomplete="new-password" />
-        <button type="submit">Register</button>
+        <button type="submit" style="width:100%;">Create Account</button>
         <div id="reg-error" class="error-msg" role="alert"></div>
       </form>
     </section>
 
-    <section id="workspace-section" class="hidden" aria-label="Dashboard Workspace">
+    <section id="workspace-section" class="hidden reveal" style="display:grid;gap:1.25rem;" aria-label="Dashboard Workspace">
       <div class="grid-2">
         <div class="card">
-          <h2>Register Project</h2>
+          <h2 style="margin-bottom:0.25rem;">Register Project</h2>
+          <p class="subtle" style="margin:0 0 1rem;">Audit a local directory, Git repository, or ZIP archive across all 14 layers.</p>
           <form id="project-form">
-            <label for="proj-name">Project Name</label>
+            <label for="proj-name">Project name</label>
             <input id="proj-name" type="text" required placeholder="vulnerable-shop" />
-            <label for="proj-uri">Local Path or Git URL</label>
-            <input id="proj-uri" type="text" required placeholder="benchmarks/vulnerable_shop" />
-            <label for="proj-type">Source Type</label>
+            <label for="proj-uri">Local path or Git URL</label>
+            <input id="proj-uri" type="text" required class="mono" placeholder="benchmarks/vulnerable_shop" />
+            <label for="proj-type">Source type</label>
             <select id="proj-type">
-              <option value="local">Local Directory</option>
-              <option value="git">Git Repository</option>
-              <option value="zip">ZIP Archive</option>
+              <option value="local">Local directory</option>
+              <option value="git">Git repository</option>
+              <option value="zip">ZIP archive</option>
             </select>
             <button type="submit">Add Project</button>
           </form>
         </div>
         <div class="card">
-          <h2>Your Projects</h2>
+          <h2 style="margin-bottom:0.75rem;">Tracked Projects</h2>
           <div id="projects-list" class="muted">No projects registered yet.</div>
         </div>
       </div>
 
-      <div id="config-section" class="card hidden" aria-label="Layer Selection and Parameters">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+      <section id="config-section" class="card hidden reveal" aria-label="Layer Selection and Testing Parameters">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:0.75rem;border-bottom:1px solid var(--line-subtle);padding-bottom:0.9rem;">
           <div>
-            <h2 style="margin:0;">Auto-Detected Layers &amp; Adjustable Testing Parameters</h2>
-            <p class="muted" style="margin:0.25rem 0 0;">Choose Auto-Detect or Manual mode and adjust thresholds per layer before running the audit.</p>
+            <h2>Layer Scope &amp; Adjustable Testing Parameters</h2>
+            <p class="subtle" style="margin:0.25rem 0 0;">Auto-detect layers present in this project or switch to Manual mode and tune per-layer thresholds.</p>
           </div>
           <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
-            <label for="cfg-mode" style="margin:0;">Mode:</label>
-            <select id="cfg-mode" style="width:auto;margin:0;">
-              <option value="auto">Auto-Detect Layers</option>
-              <option value="manual">Manual Layer Selection</option>
-            </select>
-            <button id="run-configured-btn" type="button">Run Configured Audit</button>
+            <div class="segmented" role="radiogroup" aria-label="Selection mode">
+              <button type="button" id="mode-auto-btn" class="active">Auto-Detect</button>
+              <button type="button" id="mode-manual-btn">Manual Select</button>
+            </div>
+            <button id="run-configured-btn" type="button" class="accent-pass">Run Configured Audit</button>
           </div>
         </div>
         <div id="cfg-layers-grid" class="layer-grid" style="margin-top:1rem;"></div>
-      </div>
+      </section>
 
-      <div id="report-section" class="card hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+      <section id="report-section" class="card hidden reveal" aria-label="Assessment Report">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:0.75rem;margin-bottom:1rem;">
           <div>
-            <h2 id="report-title" style="margin:0;">14-Layer Assessment Report</h2>
-            <p id="report-rationale" class="muted"></p>
+            <div class="mono subtle" style="text-transform:uppercase;">Production Readiness Decision · Non-Numeric Gate</div>
+            <h2 id="report-title" style="margin-top:0.2rem;">14-Layer Assessment Report</h2>
+            <p id="report-rationale" class="muted" style="margin:0.35rem 0 0;"></p>
           </div>
           <span id="report-verdict" class="badge"></span>
         </div>
 
-        <div class="tabs" role="tablist">
-          <button type="button" class="secondary" data-tab="layers">14-Layer Matrix</button>
-          <button type="button" class="secondary" data-tab="findings">Findings</button>
-          <button type="button" class="secondary" data-tab="evidence">Deterministic Evidence (SHA-256)</button>
-          <button type="button" class="secondary" data-tab="ai">AI Interpretations</button>
-          <button type="button" class="secondary" data-tab="remediate">Remediation Patches</button>
+        <div class="well" style="margin-bottom:1rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+            <span class="mono subtle">14-LAYER TELEMETRY RAIL · CLICK ANY SEGMENT TO FILTER</span>
+            <button id="clear-layer-filter" type="button" class="secondary hidden" style="padding:0.2rem 0.55rem;font-size:0.7rem;">Clear filter</button>
+          </div>
+          <div id="telemetry-rail" class="rail-grid"></div>
         </div>
 
-        <div id="tab-layers" class="layer-grid"></div>
-        <div id="tab-findings" class="hidden"></div>
-        <div id="tab-evidence" class="hidden"></div>
-        <div id="tab-ai" class="hidden"></div>
-        <div id="tab-remediate" class="hidden"></div>
-      </div>
+        <div class="segmented" role="tablist" style="margin-bottom:1rem;">
+          <button type="button" role="tab" class="active" data-tab="layers">14-Layer Matrix</button>
+          <button type="button" role="tab" data-tab="findings">Findings</button>
+          <button type="button" role="tab" data-tab="evidence">Deterministic Evidence (SHA-256)</button>
+          <button type="button" role="tab" data-tab="ai">AI Interpretations</button>
+          <button type="button" role="tab" data-tab="remediate">Remediation Diffs</button>
+        </div>
+
+        <div id="tab-layers" class="layer-grid reveal"></div>
+        <div id="tab-findings" class="hidden reveal"></div>
+        <div id="tab-evidence" class="hidden reveal"></div>
+        <div id="tab-ai" class="hidden reveal"></div>
+        <div id="tab-remediate" class="hidden reveal"></div>
+      </section>
     </section>
   </main>
 
   <script>
-    const state = { token: localStorage.getItem("ontrack_token") || "", user: null, activeProjectId: null, activeScanId: null, detectedLayers: [], manualSelected: new Set(), paramOverrides: {} };
+    const state = {
+      token: localStorage.getItem("ontrack_token") || "",
+      user: null,
+      activeProjectId: null,
+      activeScanId: null,
+      selectionMode: "auto",
+      detectedLayers: [],
+      manualSelected: new Set(),
+      paramOverrides: {},
+      selectedFilterLayer: null,
+      lastDetail: null,
+      lastEvidence: [],
+      lastAi: [],
+      approvedRemRules: new Set(),
+    };
 
     async function api(path, opts = {}) {
       const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
@@ -161,6 +345,17 @@
       return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
 
+    function formatDiff(diffText) {
+      return String(diffText || "").split("\n").map((ln) => {
+        let cls = "diff-ctx";
+        if (ln.startsWith("+++") || ln.startsWith("---")) cls = "diff-meta";
+        else if (ln.startsWith("@@")) cls = "diff-hunk";
+        else if (ln.startsWith("+")) cls = "diff-add";
+        else if (ln.startsWith("-")) cls = "diff-del";
+        return `<span class="${cls}">${esc(ln || " ")}</span>`;
+      }).join("");
+    }
+
     async function boot() {
       if (!state.token) return;
       try {
@@ -175,7 +370,7 @@
     async function showWorkspace() {
       document.getElementById("auth-section").classList.add("hidden");
       document.getElementById("workspace-section").classList.remove("hidden");
-      document.getElementById("user-bar").innerHTML = `${esc(state.user.full_name)} (${esc(state.user.role)}) <button id="logout-btn" class="secondary" type="button">Logout</button>`;
+      document.getElementById("user-bar").innerHTML = `<span style="color:var(--ink-1);font-weight:600;">${esc(state.user.full_name)}</span> <span class="mono">(${esc(state.user.role)})</span> <button id="logout-btn" class="secondary" type="button" style="margin-left:0.5rem;">Sign Out</button>`;
       document.getElementById("logout-btn").addEventListener("click", async () => {
         await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
         state.token = "";
@@ -188,17 +383,20 @@
     async function loadProjects() {
       const items = await api("/api/v1/projects");
       const container = document.getElementById("projects-list");
-      if (!items.length) { container.textContent = "No projects yet. Register one on the left."; return; }
+      if (!items.length) { container.textContent = "No repositories registered yet. Add one on the left."; return; }
       container.innerHTML = items.map((p) => `
-        <div style="border-bottom:1px solid var(--border);padding:0.65rem 0;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+        <div class="well" style="margin-bottom:0.6rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.6rem;">
           <div>
-            <strong>${esc(p.name)}</strong> <span class="badge badge-${esc(p.latest_verdict || "NOT_TESTED")}">${esc(p.latest_verdict || "UNSCANNED")}</span>
-            <div class="muted">${esc(p.source_uri)} (${p.scan_count} scan(s))</div>
+            <div style="display:flex;align-items:center;gap:0.5rem;">
+              <strong>${esc(p.name)}</strong>
+              <span class="badge badge-${esc(p.latest_verdict || "UNSCANNED")}">${esc(p.latest_verdict || "UNSCANNED")}</span>
+            </div>
+            <div class="mono subtle" style="margin-top:0.25rem;">${esc(p.source_uri)} · ${p.scan_count} scan(s)</div>
           </div>
           <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
             <button type="button" class="secondary" data-configure="${esc(p.id)}">Layers &amp; Params</button>
-            <button type="button" data-scan="${esc(p.id)}" data-mode="standard">Scan</button>
-            <button type="button" class="secondary" data-scan="${esc(p.id)}" data-mode="multi_agent">AI Agents</button>
+            <button type="button" data-scan="${esc(p.id)}" data-mode="standard">Quick Scan</button>
+            <button type="button" class="accent-ai" data-scan="${esc(p.id)}" data-mode="multi_agent">13 Agents</button>
             ${p.latest_scan_id ? `<button type="button" class="secondary" data-view="${esc(p.latest_scan_id)}" data-proj="${esc(p.id)}">Report</button>` : ""}
           </div>
         </div>`).join("");
@@ -208,7 +406,8 @@
       });
       container.querySelectorAll("[data-scan]").forEach((btn) => {
         btn.addEventListener("click", async () => {
-          btn.disabled = true; btn.textContent = "Scanning...";
+          const orig = btn.textContent;
+          btn.disabled = true; btn.textContent = "Running...";
           try {
             const scan = await api(`/api/v1/projects/${btn.dataset.scan}/scans`, {
               method: "POST",
@@ -216,7 +415,7 @@
             });
             await loadProjects();
             await openScan(btn.dataset.scan, scan.id);
-          } finally { btn.disabled = false; }
+          } finally { btn.disabled = false; btn.textContent = orig; }
         });
       });
       container.querySelectorAll("[data-view]").forEach((btn) => {
@@ -225,44 +424,66 @@
     }
 
     function renderConfigLayers() {
-      const mode = document.getElementById("cfg-mode").value;
+      const mode = state.selectionMode;
+      document.getElementById("mode-auto-btn").classList.toggle("active", mode === "auto");
+      document.getElementById("mode-manual-btn").classList.toggle("active", mode === "manual");
       const grid = document.getElementById("cfg-layers-grid");
       grid.innerHTML = state.detectedLayers.map((l) => {
         const checked = mode === "auto" ? l.detected : state.manualSelected.has(l.layer);
         const eff = Object.assign({}, l.effective_parameters, state.paramOverrides[l.layer] || {});
+        const editedCnt = Object.keys(state.paramOverrides[l.layer] || {}).length;
         const controls = (l.parameter_specs || []).map((p) => {
           const val = eff[p.key];
           if (p.param_type === "bool") {
-            return `<label style="display:flex;gap:0.4rem;align-items:center;"><input style="width:auto;margin:0;" type="checkbox" data-clayer="${esc(l.layer)}" data-ckey="${esc(p.key)}" data-ctype="bool" ${val ? "checked" : ""} /> ${esc(p.label)}</label><div class="muted" style="font-size:0.75rem;margin-bottom:0.4rem;">${esc(p.description)}</div>`;
+            return `<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding:0.35rem 0;border-bottom:1px solid var(--line-subtle);">
+              <div><div style="font-size:0.78rem;color:var(--ink-1);">${esc(p.label)}</div><div class="subtle">${esc(p.description)}</div></div>
+              <button type="button" class="switch-btn" role="switch" aria-checked="${val ? "true" : "false"}" data-clayer="${esc(l.layer)}" data-ckey="${esc(p.key)}" data-ctype="bool"><span class="switch-knob"></span></button>
+            </div>`;
           }
           const t = (p.param_type === "int" || p.param_type === "float") ? "number" : "text";
-          return `<label>${esc(p.label)} ${p.unit ? "(" + esc(p.unit) + ")" : ""}</label><input type="${t}" step="${p.param_type === "float" ? "0.1" : "1"}" value="${esc(Array.isArray(val) ? val.join(", ") : val)}" data-clayer="${esc(l.layer)}" data-ckey="${esc(p.key)}" data-ctype="${esc(p.param_type)}" />`;
+          return `<div style="padding:0.35rem 0;">
+            <label>${esc(p.label)} ${p.unit ? "(" + esc(p.unit) + ")" : ""}</label>
+            <input type="${t}" class="mono" style="margin-bottom:0.2rem;" step="${p.param_type === "float" ? "0.1" : "1"}" value="${esc(Array.isArray(val) ? val.join(", ") : val)}" data-clayer="${esc(l.layer)}" data-ckey="${esc(p.key)}" data-ctype="${esc(p.param_type)}" />
+            <div class="subtle">${esc(p.description)}</div>
+          </div>`;
         }).join("");
-        return `<div class="card" style="padding:0.85rem;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <label style="display:flex;gap:0.4rem;align-items:center;color:var(--text);margin:0;">
-              <input style="width:auto;margin:0;" type="checkbox" data-csel="${esc(l.layer)}" ${checked ? "checked" : ""} ${mode === "auto" ? "disabled" : ""} />
-              <strong>${l.order}. ${esc(l.display_name)}</strong>
-            </label>
-            <span class="badge ${l.detected ? "badge-PASS" : "badge-NOT_APPLICABLE"}">${l.detected ? "DETECTED" : "NOT PRESENT"}</span>
+        return `<div class="well" style="opacity:${checked ? "1" : "0.65"};">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+            <div style="display:flex;align-items:center;gap:0.5rem;">
+              <button type="button" class="switch-btn" role="switch" aria-checked="${checked ? "true" : "false"}" ${mode === "auto" ? "disabled" : ""} data-csel="${esc(l.layer)}"><span class="switch-knob"></span></button>
+              <span class="mono subtle">${String(l.order).padStart(2, "0")}</span>
+              <strong style="font-size:0.86rem;">${esc(l.display_name)}</strong>
+            </div>
+            <span class="badge ${l.detected ? "badge-PASS" : "badge-NOT_APPLICABLE"}">${l.detected ? "DETECTED" : "ABSENT"}</span>
           </div>
-          <div class="muted" style="font-size:0.78rem;margin:0.35rem 0;">${esc(l.detection_reason)}</div>
-          <details><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Parameters (${(l.parameter_specs || []).length})</summary><div style="margin-top:0.5rem;">${controls}</div></details>
+          <div class="subtle" style="margin:0.35rem 0;">${esc(l.detection_reason)}</div>
+          <details><summary class="mono" style="cursor:pointer;color:var(--ink-2);font-size:0.75rem;">Parameters (${editedCnt > 0 ? editedCnt + " edited / " : ""}${(l.parameter_specs || []).length})</summary><div style="margin-top:0.45rem;">${controls}</div></details>
         </div>`;
       }).join("");
 
-      grid.querySelectorAll("[data-csel]").forEach((cb) => {
-        cb.addEventListener("change", (e) => {
-          if (e.target.checked) state.manualSelected.add(e.target.dataset.csel);
-          else state.manualSelected.delete(e.target.dataset.csel);
+      grid.querySelectorAll("[data-csel]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const ly = btn.dataset.csel;
+          if (state.manualSelected.has(ly)) state.manualSelected.delete(ly);
+          else state.manualSelected.add(ly);
+          renderConfigLayers();
         });
       });
       grid.querySelectorAll("[data-ckey]").forEach((el) => {
-        el.addEventListener("change", (e) => {
-          const ly = e.target.dataset.clayer, k = e.target.dataset.ckey, tp = e.target.dataset.ctype;
-          const v = tp === "bool" ? e.target.checked : (tp === "int" ? parseInt(e.target.value, 10) : (tp === "float" ? parseFloat(e.target.value) : e.target.value));
-          state.paramOverrides[ly] = Object.assign({}, state.paramOverrides[ly], { [k]: v });
-        });
+        if (el.dataset.ctype === "bool") {
+          el.addEventListener("click", () => {
+            const ly = el.dataset.clayer, k = el.dataset.ckey;
+            const next = el.getAttribute("aria-checked") !== "true";
+            state.paramOverrides[ly] = Object.assign({}, state.paramOverrides[ly], { [k]: next });
+            el.setAttribute("aria-checked", next ? "true" : "false");
+          });
+        } else {
+          el.addEventListener("change", (e) => {
+            const ly = e.target.dataset.clayer, k = e.target.dataset.ckey, tp = e.target.dataset.ctype;
+            const v = tp === "int" ? parseInt(e.target.value, 10) : (tp === "float" ? parseFloat(e.target.value) : e.target.value);
+            state.paramOverrides[ly] = Object.assign({}, state.paramOverrides[ly], { [k]: v });
+          });
+        }
       });
     }
 
@@ -276,14 +497,179 @@
       renderConfigLayers();
     }
 
-    document.getElementById("cfg-mode").addEventListener("change", renderConfigLayers);
+    function renderReportViews() {
+      const detail = state.lastDetail;
+      if (!detail) return;
+      const sel = state.selectedFilterLayer;
+      document.getElementById("clear-layer-filter").classList.toggle("hidden", !sel);
+
+      document.getElementById("telemetry-rail").innerHTML = detail.layers.map((l, idx) => `
+        <button type="button" class="rail-seg ${sel === l.layer ? "active" : ""}" data-filter-layer="${esc(l.layer)}" title="${String(idx + 1).padStart(2, "0")}. ${esc(l.display_name)} — ${esc(l.status)}">
+          <span class="rail-bar rail-${esc(l.status)}"></span>
+          <span class="mono" style="font-size:0.68rem;">${String(idx + 1).padStart(2, "0")}</span>
+        </button>`).join("");
+
+      document.getElementById("telemetry-rail").querySelectorAll("[data-filter-layer]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const ly = btn.dataset.filterLayer;
+          state.selectedFilterLayer = state.selectedFilterLayer === ly ? null : ly;
+          renderReportViews();
+        });
+      });
+
+      document.getElementById("tab-layers").innerHTML = detail.layers.map((l, idx) => `
+        <div class="well card-lift" style="border-color:${sel === l.layer ? "var(--ink-1)" : "var(--line-subtle)"};cursor:pointer;" data-card-layer="${esc(l.layer)}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+            <div><span class="mono subtle">${String(idx + 1).padStart(2, "0")}</span> <strong style="font-size:0.88rem;">${esc(l.display_name)}</strong></div>
+            <span class="badge badge-${esc(l.status)}">${esc(l.status)}</span>
+          </div>
+          <div class="muted" style="margin-top:0.4rem;">${esc(l.status_reason)}</div>
+          <div class="mono subtle" style="margin-top:0.55rem;padding-top:0.45rem;border-top:1px solid var(--line-subtle);display:flex;justify-content:space-between;">
+            <span>Verified: ${esc(l.verified_modes.join(", ") || "none")}</span>
+            <span style="color:${l.finding_count > 0 ? "var(--signal-fail)" : "var(--ink-2)"};">${l.finding_count} finding(s)</span>
+          </div>
+        </div>`).join("");
+
+      document.getElementById("tab-layers").querySelectorAll("[data-card-layer]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const ly = el.dataset.cardLayer;
+          state.selectedFilterLayer = state.selectedFilterLayer === ly ? null : ly;
+          renderReportViews();
+        });
+      });
+
+      const findings = sel ? detail.findings.filter((f) => f.layer === sel) : detail.findings;
+      document.getElementById("tab-findings").innerHTML = findings.length
+        ? findings.map((f) => `<div class="well" style="margin-bottom:0.65rem;">
+            <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+              <span class="badge badge-${esc(f.severity)}">${esc(f.severity)}</span>
+              <strong class="mono" style="font-size:0.8rem;">${esc(f.rule_id)}</strong>
+              <strong>${esc(f.title)}</strong>
+              <span class="mono subtle" style="margin-left:auto;">${esc(f.layer)}</span>
+            </div>
+            <p class="muted" style="margin:0.45rem 0;">${esc(f.description)}</p>
+            <div style="font-size:0.78rem;color:var(--signal-pass);"><strong>Fix:</strong> <span style="color:var(--ink-2);">${esc(f.recommendation)}</span></div>
+          </div>`).join("")
+        : "<p class='subtle'>No findings for the active filter.</p>";
+
+      const evRows = sel ? state.lastEvidence.filter((e) => e.layer === sel) : state.lastEvidence;
+      document.getElementById("tab-evidence").innerHTML =
+        `<div class="well" style="margin-bottom:0.75rem;border-color:rgba(52,211,153,0.35);background:rgba(52,211,153,0.08);font-size:0.78rem;">
+          <strong style="color:var(--signal-pass);">Deterministic Evidence Store:</strong> Raw tool output sealed with SHA-256 digests, separated strictly from AI commentary.
+        </div>` +
+        evRows.map((e) => `<div class="well" style="margin-bottom:0.65rem;">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.4rem;">
+            <span class="mono" style="font-size:0.8rem;"><strong style="color:var(--signal-pass);">${esc(e.evidence_id)}</strong> · ${esc(e.tool_name)} (${esc(e.verification_mode)})</span>
+            <span class="mono subtle">sha256:${esc(e.sha256_digest.slice(0, 16))}</span>
+          </div>
+          <p class="muted" style="margin:0.4rem 0 0;">${esc(e.summary)}</p>
+          <pre>${esc(e.raw_output.slice(0, 1200))}</pre>
+        </div>`).join("");
+
+      document.getElementById("tab-ai").innerHTML = state.lastAi.length
+        ? state.lastAi.map((a) => `<div class="well" style="margin-bottom:0.65rem;border-color:rgba(167,139,250,0.35);">
+            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;">
+              <strong style="color:var(--signal-ai);">${esc(a.agent)}</strong>
+              <span class="mono subtle">${esc(a.model_name)} · ${(a.confidence * 100).toFixed(0)}% conf</span>
+            </div>
+            <p class="muted" style="margin:0.4rem 0;">${esc(a.summary)}</p>
+            <div class="mono subtle">Cited Evidence: ${esc(a.cited_evidence_ids.join(", ") || "none")}</div>
+          </div>`).join("")
+        : "<p class='subtle'>Run a 13-Agent LangGraph scan to generate grounded AI interpretations.</p>";
+    }
+
+    async function openScan(projectId, scanId) {
+      state.activeProjectId = projectId;
+      state.activeScanId = scanId;
+      state.selectedFilterLayer = null;
+      const [detail, evidence, aiRows] = await Promise.all([
+        api(`/api/v1/scans/${scanId}`),
+        api(`/api/v1/scans/${scanId}/evidence`),
+        api(`/api/v1/scans/${scanId}/ai-interpretations`),
+      ]);
+      state.lastDetail = detail;
+      state.lastEvidence = evidence;
+      state.lastAi = aiRows;
+
+      document.getElementById("report-section").classList.remove("hidden");
+      document.getElementById("report-title").textContent = `${detail.id} (${detail.mode}) — ${detail.findings_total} finding(s)`;
+      document.getElementById("report-rationale").textContent = detail.verdict_rationale;
+      const v = document.getElementById("report-verdict");
+      v.textContent = detail.verdict || detail.status;
+      v.className = "badge badge-" + (detail.verdict || "NOT_TESTED");
+      renderReportViews();
+
+      document.getElementById("tab-remediate").innerHTML = `
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.75rem;">
+          <button id="plan-rem-btn" type="button">Preview Dry-Run Unified Diffs</button>
+          <button id="apply-rem-btn" type="button" class="accent-pass hidden">Approve &amp; Apply Selected</button>
+        </div>
+        <div id="rem-output"></div>`;
+
+      async function renderRemSession(session) {
+        const patches = (session.report && session.report.patches) || [];
+        const outcomes = (session.report && session.report.outcomes) || [];
+        const applyBtn = document.getElementById("apply-rem-btn");
+        applyBtn.classList.toggle("hidden", !session.dry_run || state.approvedRemRules.size === 0);
+        document.getElementById("rem-output").innerHTML =
+          `<div class="well mono subtle" style="margin-bottom:0.75rem;">MODE: ${session.dry_run ? "DRY-RUN" : "VERIFIED APPLY"} · FINDINGS: ${session.findings_before} -> ${session.findings_after} · VERIFIED FIXED: ${session.patches_verified_fixed} · SUCCESS: ${session.patch_success_rate_pct}%</div>` +
+          (patches.length ? patches.map((pt) => {
+            const out = outcomes.find((o) => o.patch_id === pt.patch_id);
+            const isChecked = state.approvedRemRules.has(pt.rule_id);
+            return `<div class="well" style="margin-bottom:0.65rem;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:0.5rem;">
+                  ${session.dry_run ? `<button type="button" class="switch-btn" role="switch" aria-checked="${isChecked ? "true" : "false"}" data-rem-rule="${esc(pt.rule_id)}"><span class="switch-knob"></span></button>` : ""}
+                  <strong class="mono">${esc(pt.patch_id)} · ${esc(pt.rule_id)}</strong>
+                  <span class="muted">${esc(pt.summary)}</span>
+                </div>
+                ${out ? `<span class="badge badge-${esc(out.status)}">${esc(out.status)}</span>` : ""}
+              </div>
+              <pre>${formatDiff((pt.edits && pt.edits[0] && pt.edits[0].unified_diff) || "")}</pre>
+            </div>`;
+          }).join("") : "<p class='subtle'>No auto-remediable patches proposed.</p>");
+
+        document.querySelectorAll("[data-rem-rule]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const r = btn.dataset.remRule;
+            if (state.approvedRemRules.has(r)) state.approvedRemRules.delete(r);
+            else state.approvedRemRules.add(r);
+            btn.setAttribute("aria-checked", state.approvedRemRules.has(r) ? "true" : "false");
+            applyBtn.classList.toggle("hidden", state.approvedRemRules.size === 0);
+            applyBtn.textContent = `Approve & Apply Selected (${state.approvedRemRules.size})`;
+          });
+        });
+      }
+
+      document.getElementById("plan-rem-btn").addEventListener("click", async () => {
+        state.approvedRemRules.clear();
+        const plan = await api(`/api/v1/projects/${projectId}/remediation/plan`, { method: "POST", body: "{}" });
+        await renderRemSession(plan);
+      });
+      document.getElementById("apply-rem-btn").addEventListener("click", async () => {
+        const res = await api(`/api/v1/projects/${projectId}/remediation/apply`, {
+          method: "POST",
+          body: JSON.stringify({ approved_rules: Array.from(state.approvedRemRules), run_regression_tests: true }),
+        });
+        state.approvedRemRules.clear();
+        await renderRemSession(res);
+      });
+    }
+
+    document.getElementById("clear-layer-filter").addEventListener("click", () => {
+      state.selectedFilterLayer = null;
+      renderReportViews();
+    });
+    document.getElementById("mode-auto-btn").addEventListener("click", () => { state.selectionMode = "auto"; renderConfigLayers(); });
+    document.getElementById("mode-manual-btn").addEventListener("click", () => { state.selectionMode = "manual"; renderConfigLayers(); });
+
     document.getElementById("run-configured-btn").addEventListener("click", async () => {
       if (!state.activeProjectId) return;
       const scan = await api(`/api/v1/projects/${state.activeProjectId}/scans`, {
         method: "POST",
         body: JSON.stringify({
           mode: "standard",
-          selection_mode: document.getElementById("cfg-mode").value,
+          selection_mode: state.selectionMode,
           selected_layers: Array.from(state.manualSelected),
           layer_parameters: state.paramOverrides,
         }),
@@ -292,71 +678,10 @@
       await openScan(state.activeProjectId, scan.id);
     });
 
-    async function openScan(projectId, scanId) {
-      state.activeProjectId = projectId;
-      state.activeScanId = scanId;
-      const [detail, evidence, aiRows] = await Promise.all([
-        api(`/api/v1/scans/${scanId}`),
-        api(`/api/v1/scans/${scanId}/evidence`),
-        api(`/api/v1/scans/${scanId}/ai-interpretations`),
-      ]);
-      document.getElementById("report-section").classList.remove("hidden");
-      document.getElementById("report-title").textContent = `Scan ${detail.id} (${detail.mode}) — ${detail.findings_total} finding(s)`;
-      document.getElementById("report-rationale").textContent = detail.verdict_rationale;
-      const v = document.getElementById("report-verdict");
-      v.textContent = detail.verdict || detail.status;
-      v.className = "badge badge-" + (detail.verdict || "NOT_TESTED");
-
-      document.getElementById("tab-layers").innerHTML = detail.layers.map((l) => `
-        <div class="card" style="padding:0.85rem;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong>${esc(l.display_name)}</strong>
-            <span class="badge badge-${esc(l.status)}">${esc(l.status)}</span>
-          </div>
-          <div class="muted" style="margin-top:0.35rem;">${esc(l.status_reason)}</div>
-          <div class="muted" style="margin-top:0.35rem;font-size:0.75rem;">Findings: ${l.finding_count} | Verified: ${esc(l.verified_modes.join(", ") || "none")}</div>
-        </div>`).join("");
-
-      document.getElementById("tab-findings").innerHTML = detail.findings.length
-        ? detail.findings.map((f) => `<div class="card" style="margin-bottom:0.65rem;">
-            <span class="badge badge-${esc(f.severity)}">${esc(f.severity)}</span>
-            <strong>${esc(f.rule_id)}: ${esc(f.title)}</strong> <span class="muted">(${esc(f.layer)})</span>
-            <p class="muted">${esc(f.description)}</p>
-            <div class="muted"><strong>Recommendation:</strong> ${esc(f.recommendation)}</div>
-          </div>`).join("")
-        : "<p class='muted'>No findings detected.</p>";
-
-      document.getElementById("tab-evidence").innerHTML = evidence.map((e) => `
-        <div class="card" style="margin-bottom:0.65rem;">
-          <strong>${esc(e.evidence_id)}</strong> — ${esc(e.tool_name)} (${esc(e.verification_mode)})
-          <div class="muted">SHA-256: <code>${esc(e.sha256_digest)}</code></div>
-          <p>${esc(e.summary)}</p>
-          <pre>${esc(e.raw_output.slice(0, 1200))}</pre>
-        </div>`).join("");
-
-      document.getElementById("tab-ai").innerHTML = aiRows.length
-        ? aiRows.map((a) => `<div class="card" style="margin-bottom:0.65rem;">
-            <strong>${esc(a.agent)}</strong> <span class="muted">(${esc(a.model_name)}, confidence=${a.confidence.toFixed(2)})</span>
-            <p>${esc(a.summary)}</p>
-            <div class="muted">Cited Evidence: ${esc(a.cited_evidence_ids.join(", ") || "none")}</div>
-          </div>`).join("")
-        : "<p class='muted'>Run an AI Agents scan to generate grounded agent interpretations.</p>";
-
-      document.getElementById("tab-remediate").innerHTML = `<button id="plan-rem-btn" type="button">Generate Dry-Run Remediation Plan</button><div id="rem-output" style="margin-top:0.75rem;"></div>`;
-      document.getElementById("plan-rem-btn").addEventListener("click", async () => {
-        const plan = await api(`/api/v1/projects/${projectId}/remediation/plan`, { method: "POST", body: "{}" });
-        const patches = (plan.report && plan.report.patches) || [];
-        document.getElementById("rem-output").innerHTML = patches.length
-          ? patches.map((pt) => `<div class="card" style="margin-bottom:0.65rem;">
-              <strong>${esc(pt.patch_id)} — ${esc(pt.rule_id)}</strong>: ${esc(pt.summary)}
-              <pre>${esc((pt.edits && pt.edits[0] && pt.edits[0].unified_diff) || "")}</pre>
-            </div>`).join("")
-          : "<p class='muted'>No auto-remediable patches proposed.</p>";
-      });
-    }
-
     document.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-tab]").forEach((b) => { b.className = ""; });
+        btn.className = btn.dataset.tab === "evidence" ? "active-pass" : (btn.dataset.tab === "ai" ? "active-ai" : "active");
         ["layers", "findings", "evidence", "ai", "remediate"].forEach((t) => {
           document.getElementById("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
         });
