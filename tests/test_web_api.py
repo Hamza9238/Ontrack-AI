@@ -515,3 +515,36 @@ def test_phase12_webhooks_schedules_notifications_and_fleet_api(tmp_path: Path) 
     assert f_data["scanned_projects"] == 1
     assert f_data["verdict_counts"].get("BLOCKED") == 1
     assert "security" in f_data["layer_failure_heatmap"]
+
+
+def test_ui_design_system_motion_and_accessibility_contracts() -> None:
+    from ontrack.testing.frontend_engine import FrontendTestingEngine
+
+    assert (REPO_ROOT / "DESIGN.md").is_file()
+
+    # Dogfood OnTrack AI's own FrontendTestingEngine across BOTH zero-Node HTML and Next.js TSX!
+    fe = FrontendTestingEngine()
+    html_files, html_issues = fe.scan_static_frontend(REPO_ROOT / "src" / "ontrack" / "web" / "static")
+    assert html_files >= 1
+    assert [i for i in html_issues if i.severity in {"critical", "high"}] == [], f"HTML issues: {html_issues}"
+
+    tsx_files, tsx_issues = fe.scan_static_frontend(REPO_ROOT / "web" / "src")
+    assert tsx_files >= 6
+    assert [i for i in tsx_issues if i.severity in {"critical", "high"}] == [], f"TSX issues: {tsx_issues}"
+
+    # Verify unified design tokens, tabular-nums, balanced headings, and Emil Kowalski motion rules
+    for ui_path in (
+        REPO_ROOT / "web" / "src" / "app" / "globals.css",
+        REPO_ROOT / "src" / "ontrack" / "web" / "static" / "index.html",
+        REPO_ROOT / "extensions" / "vscode" / "src" / "sidebarProvider.ts",
+    ):
+        txt = ui_path.read_text(encoding="utf-8")
+        assert "cubic-bezier(0.23, 1, 0.32, 1)" in txt, f"Missing ease-out-expo curve in {ui_path}"
+        assert "prefers-reduced-motion: reduce" in txt, f"Missing reduced-motion guard in {ui_path}"
+        assert "tabular-nums" in txt, f"Missing tabular-nums in {ui_path}"
+        assert "text-wrap: balance" in txt, f"Missing text-wrap: balance in {ui_path}"
+
+    # Verify 14-Layer Telemetry Rail & colorized diff viewer present in Next.js + built-in UI
+    assert "TELEMETRY RAIL" in (REPO_ROOT / "web" / "src" / "components" / "LayerMatrix.tsx").read_text(encoding="utf-8")
+    assert "ColorizedDiff" in (REPO_ROOT / "web" / "src" / "components" / "RemediationReviewPanel.tsx").read_text(encoding="utf-8")
+    assert "telemetry-rail" in (REPO_ROOT / "src" / "ontrack" / "web" / "static" / "index.html").read_text(encoding="utf-8")
