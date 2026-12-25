@@ -36,6 +36,10 @@ OnTrack AI inspects and tests software projects across all 14 engineering layers
   - **Read-Only Cloud Connectors** (`cloud.py`): Strictly read-only AWS, GCP, Azure, and exported-snapshot normalizers feeding directly into Layer 7 `CloudSnapshot` audits without ever claiming remote cloud verification when disconnected.
   - **CI/CD Release Gate & SARIF 2.1.0** (`cicd.py`): Non-numeric CI gate (`ontrack integrate gate`, exit code `0` vs `2`), SARIF 2.1.0 exporter for GitHub/GitLab Code Scanning, and hardened GitHub/GitLab/generic pipeline template generators.
   - **Scheduled Scans, Notifications & Multi-Project Fleet** (`scheduler.py`, `notifications.py`, `fleet.py`): Dependency-free 5-field UTC cron engine + Celery Beat periodic schedule, Slack/Teams/HMAC-Webhook/SMTP alert dispatcher with conditional routing (`always`, `blocked_only`, `verdict_changed`, `critical_or_high`), and org-wide multi-project fleet readiness heatmaps (`ontrack integrate fleet`, `GET /api/v1/fleet/overview`).
+- **Editor Extension, Antigravity Plugin, LSP/MCP & Configurable Layer Parameters** (`src/ontrack/domain/parameters.py`, `src/ontrack/lsp/`, `src/ontrack/mcp/`, `extensions/vscode/`, `plugins/ontrack-ai/`):
+  - **Auto-Detect vs Manual Layer Selection & Adjustable Per-Layer Parameters**: Automatically detect which of the 14 layers exist (`ontrack detect`, `GET /api/v1/projects/{id}/detect-layers`), or manually choose layers and inspect/adjust every testing parameter (`ontrack params`, `--layer`, `--param layer.key=value`, Web Dashboard `LayerConfigPanel`, and VS Code Sidebar).
+  - **Universal LSP & MCP Servers**: Dependency-free JSON-RPC 2.0 Language Server (`ontrack lsp` — inline squiggles + Phase 10 Quick Fix diffs) and MCP Server (`ontrack mcp serve` — 7 structured tools).
+  - **VS Code / Cursor / Windsurf Extension & Antigravity Plugin**: Ready-to-package IDE extension (`extensions/vscode/`) with interactive 14-layer parameter sidebar + Antigravity/MCP editor plugin bundle (`plugins/ontrack-ai/`).
 
 ## Quickstart
 
@@ -100,6 +104,13 @@ python -m ontrack.cli integrate ci-template github --out .github/workflows/ontra
 python -m ontrack.cli integrate cloud-inspect aws --input <aws_inventory.json> --out .ontrack-reports/cloud.json
 python -m ontrack.cli integrate schedule-eval "0 6 * * 1"
 python -m ontrack.cli integrate fleet <fleet.yaml> --json .ontrack-reports/fleet.json
+
+# Layer Auto-Detection, Manual Selection, Adjustable Testing Parameters & Editor Servers
+python -m ontrack.cli detect benchmarks/vulnerable_shop
+python -m ontrack.cli params
+python -m ontrack.cli audit benchmarks/vulnerable_shop --layer security --layer hosting_cloud --param hosting_cloud.require_healthcheck=false
+python -m ontrack.cli lsp          # Universal Language Server (VS Code, Cursor, Neovim, Zed, JetBrains)
+python -m ontrack.cli mcp serve    # Model Context Protocol Server (Antigravity, Cursor, Claude Code)
 
 # Unified 14-layer audit across all verification engines
 python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --arch-db --performance --devops --observability --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
