@@ -163,6 +163,25 @@ class OnTrackMCPServer:
                     "required": ["manifest_path"],
                 },
             },
+            {
+                "name": "ontrack_generate_fix_prompt",
+                "description": (
+                    "Generate a plain-text (.txt) 14-layer diagnosis and ready-to-paste AI agent fix prompt "
+                    "detailing what is wrong with each layer and how to fix it (optionally saving to disk)."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "description": "Local path, .zip archive, or Git URL."},
+                        "output_path": {"type": "string", "description": "Optional .txt output file path."},
+                        "all_phases": {"type": "boolean", "default": False},
+                        "selection_mode": {"type": "string", "enum": ["auto", "manual"], "default": "auto"},
+                        "selected_layers": {"type": "array", "items": {"type": "string"}},
+                        "layer_parameters": {"type": "object"},
+                    },
+                    "required": ["target"],
+                },
+            },
         ]
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -294,6 +313,40 @@ class OnTrackMCPServer:
                 )
                 .model_dump(mode="json")
             )
+
+        if name == "ontrack_generate_fix_prompt":
+            from ontrack.reporting.exporters import format_agent_fix_brief
+
+            target = str(arguments["target"])
+            all_phases = bool(arguments.get("all_phases", False))
+            run_config = _build_audit_config(arguments)
+            report = AuditOrchestrator(
+                enable_functional=all_phases,
+                enable_security=all_phases,
+                enable_arch_db=all_phases,
+                enable_performance=all_phases,
+                enable_devops=all_phases,
+                enable_observability=all_phases,
+                run_config=run_config,
+            ).audit_workspace_path(target, run_config=run_config)
+            target_path = Path(target)
+            prompt_text = format_agent_fix_brief(
+                report,
+                project_root=target_path if target_path.is_dir() else None,
+            )
+            saved_path: str | None = None
+            out_raw = arguments.get("output_path")
+            if out_raw:
+                out_file = Path(str(out_raw))
+                out_file.parent.mkdir(parents=True, exist_ok=True)
+                out_file.write_text(prompt_text, encoding="utf-8")
+                saved_path = str(out_file)
+            return {
+                "verdict": report.release_decision.verdict.value,
+                "findings_total": len(report.findings),
+                "saved_path": saved_path,
+                "prompt_text": prompt_text,
+            }
 
         raise ValueError(f"Unknown MCP tool: {name}")
 

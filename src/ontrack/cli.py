@@ -76,7 +76,11 @@ from ontrack.reporting.console import (
     render_test_suite_run,
     render_unified_report,
 )
-from ontrack.reporting.exporters import export_report_json, export_report_markdown
+from ontrack.reporting.exporters import (
+    export_report_agent_brief,
+    export_report_json,
+    export_report_markdown,
+)
 from ontrack.sandbox.artifacts import ArtifactStore
 from ontrack.sandbox.checks import get_sandbox_checks
 from ontrack.sandbox.docker_runner import DockerSandboxBackend
@@ -426,6 +430,13 @@ def audit_cmd(
     markdown_out: Optional[Path] = typer.Option(
         None, "--markdown", "-m", help="Save Unified Assessment Report as Markdown."
     ),
+    prompt_out: Optional[Path] = typer.Option(
+        None,
+        "--prompt-out",
+        "--text",
+        "-t",
+        help="Save layer-by-layer plain-text diagnosis & AI agent fix prompt (.txt).",
+    ),
 ) -> None:
     """Run a 14-layer evidence-backed engineering assessment on a target project."""
     sel_layers: list[EngineeringLayer] = []
@@ -476,6 +487,98 @@ def audit_cmd(
     if markdown_out is not None:
         export_report_markdown(report, markdown_out)
         console.print(f"[green]Saved Markdown report to {markdown_out}[/green]")
+    if prompt_out is not None:
+        target_path = Path(target)
+        export_report_agent_brief(
+            report,
+            prompt_out,
+            project_root=target_path if target_path.is_dir() else None,
+        )
+        console.print(f"[green]Saved AI agent fix prompt (.txt) to {prompt_out}[/green]")
+
+
+@app.command("prompt")
+def prompt_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    out: Path = typer.Option(
+        Path("ontrack-fix-prompt.txt"),
+        "--out",
+        "-o",
+        help="Output path for the plain-text 14-layer diagnosis & AI agent fix prompt (.txt).",
+    ),
+    all_phases: bool = typer.Option(
+        False, "--all-phases", help="Enable all Phase 3-8 verification engines."
+    ),
+    mode: str = typer.Option(
+        "auto",
+        "--mode",
+        help="Layer selection mode: 'auto' (auto-detect present layers) or 'manual'.",
+    ),
+    layer: Optional[list[str]] = typer.Option(
+        None,
+        "--layer",
+        "-l",
+        help="Manually select specific engineering layer(s) to test (implies --mode manual).",
+    ),
+    param: Optional[list[str]] = typer.Option(
+        None,
+        "--param",
+        "-p",
+        help="Adjust a per-layer testing parameter as `<layer>.<key>=<value>` (repeatable).",
+    ),
+    print_output: bool = typer.Option(
+        False,
+        "--print",
+        help="Also echo the generated plain-text fix prompt to stdout.",
+    ),
+) -> None:
+    """Export a plain-text (.txt) 14-layer diagnosis & ready-to-paste AI agent fix prompt."""
+    sel_layers: list[EngineeringLayer] = []
+    for raw_l in layer or []:
+        try:
+            sel_layers.append(EngineeringLayer(raw_l.strip().lower()))
+        except ValueError as exc:
+            raise typer.BadParameter(f"Unknown engineering layer '{raw_l}'.") from exc
+
+    effective_mode = "manual" if (sel_layers or mode.strip().lower() == "manual") else "auto"
+    try:
+        param_overrides = parse_param_overrides(list(param or []))
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    run_config = AuditRunConfig(
+        selection_mode=effective_mode,  # type: ignore[arg-type]
+        selected_layers=sel_layers,
+        layer_parameters=param_overrides,
+    )
+    report = run_audit(
+        target,
+        enable_functional=all_phases,
+        enable_security=all_phases,
+        enable_arch_db=all_phases,
+        enable_performance=all_phases,
+        enable_devops=all_phases,
+        enable_observability=all_phases,
+        run_config=run_config,
+    )
+    target_path = Path(target)
+    saved = export_report_agent_brief(
+        report,
+        out,
+        project_root=target_path if target_path.is_dir() else None,
+    )
+    console.print(
+        Panel(
+            f"[bold]Project:[/bold] {report.project.project_name}\n"
+            f"[bold]Verdict:[/bold] {report.release_decision.verdict.value}\n"
+            f"[bold]Findings:[/bold] {len(report.findings)}\n"
+            f"[bold]Saved Prompt (.txt):[/bold] {saved}",
+            title="OnTrack AI - 14-Layer Fix Prompt Exported",
+            border_style="green",
+        )
+    )
+    if print_output:
+        typer.echo(saved.read_text(encoding="utf-8"))
 
 
 @app.command("benchmark")
@@ -1125,6 +1228,13 @@ def integrate_gate_cmd(
     all_phases: bool = typer.Option(False, "--all-phases", help="Enable all Phase 3-8 checks."),
     sarif_out: Optional[Path] = typer.Option(None, "--sarif-out", help="Write SARIF 2.1.0 report for GitHub/GitLab Code Scanning."),
     pr_comment_out: Optional[Path] = typer.Option(None, "--pr-comment-out", help="Write GitHub PR Markdown review summary."),
+    prompt_out: Optional[Path] = typer.Option(
+        None,
+        "--prompt-out",
+        "--text",
+        "-t",
+        help="Save layer-by-layer plain-text diagnosis & AI agent fix prompt (.txt).",
+    ),
 ) -> None:
     """Run a 14-layer CI/CD release gate, optionally exporting SARIF 2.1.0 and PR Markdown review."""
     from ontrack.integrations.cicd import evaluate_release_gate, export_sarif
@@ -1156,6 +1266,14 @@ def integrate_gate_cmd(
         pr_comment_out.parent.mkdir(parents=True, exist_ok=True)
         pr_comment_out.write_text(format_pr_comment(report), encoding="utf-8")
         console.print(f"[green]Saved PR review comment Markdown to {pr_comment_out}[/green]")
+    if prompt_out is not None:
+        target_path = Path(target)
+        export_report_agent_brief(
+            report,
+            prompt_out,
+            project_root=target_path if target_path.is_dir() else None,
+        )
+        console.print(f"[green]Saved AI agent fix prompt (.txt) to {prompt_out}[/green]")
 
     if not gate_result.passed:
         raise typer.Exit(code=gate_result.exit_code)

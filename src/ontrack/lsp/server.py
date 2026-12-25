@@ -244,6 +244,7 @@ class OnTrackLanguageServer:
                                     "ontrack.updateConfig",
                                     "ontrack.runAudit",
                                     "ontrack.planRemediation",
+                                    "ontrack.exportFixPrompt",
                                 ]
                             },
                         },
@@ -327,6 +328,42 @@ class OnTrackLanguageServer:
                 target = Path(str(arg0.get("target") or self.workspace_root or "."))
                 plan = RemediationEngine().plan_patches(target)
                 return [{"jsonrpc": "2.0", "id": msg_id, "result": plan.model_dump(mode="json")}]
+
+            if cmd == "ontrack.exportFixPrompt":
+                from ontrack.reporting.exporters import format_agent_fix_brief
+
+                if self.last_report is None:
+                    self._run_workspace_audit()
+                if self.last_report is None:
+                    return [
+                        {
+                            "jsonrpc": "2.0",
+                            "id": msg_id,
+                            "result": {"prompt_text": "", "saved_path": None},
+                        }
+                    ]
+                prompt_text = format_agent_fix_brief(
+                    self.last_report, project_root=self.workspace_root
+                )
+                saved_path: Path | None = None
+                explicit_out = arg0.get("outputPath") or arg0.get("output_path")
+                if explicit_out:
+                    saved_path = Path(str(explicit_out))
+                elif arg0.get("saveToWorkspace") and self.workspace_root is not None:
+                    saved_path = self.workspace_root / "ontrack-fix-prompt.txt"
+                if saved_path is not None:
+                    saved_path.parent.mkdir(parents=True, exist_ok=True)
+                    saved_path.write_text(prompt_text, encoding="utf-8")
+                return [
+                    {
+                        "jsonrpc": "2.0",
+                        "id": msg_id,
+                        "result": {
+                            "prompt_text": prompt_text,
+                            "saved_path": str(saved_path) if saved_path is not None else None,
+                        },
+                    }
+                ]
 
             return [
                 {
