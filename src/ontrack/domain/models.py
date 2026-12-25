@@ -150,6 +150,7 @@ class LayerExecutionPlan(BaseModel):
     verification_modes_planned: list[VerificationMode] = Field(default_factory=list)
     verification_modes_unverified: list[VerificationMode] = Field(default_factory=list)
     depends_on: list[EngineeringLayer] = Field(default_factory=list)
+    parameters_used: dict[str, Any] = Field(default_factory=dict)
 
 
 class ExecutionPlan(BaseModel):
@@ -157,6 +158,7 @@ class ExecutionPlan(BaseModel):
 
     project_name: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    selection_mode: str = "auto"
     layers: list[LayerExecutionPlan] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
@@ -176,6 +178,7 @@ class LayerAssessment(BaseModel):
     unverified_modes: list[VerificationMode] = Field(default_factory=list)
     evidence_ids: list[str] = Field(default_factory=list)
     finding_ids: list[str] = Field(default_factory=list)
+    parameters_used: dict[str, Any] = Field(default_factory=dict)
     ai_interpretation: AIInterpretation | None = None
 
 
