@@ -113,7 +113,10 @@ python -m ontrack.cli lsp          # Universal Language Server (VS Code, Cursor,
 python -m ontrack.cli mcp serve    # Model Context Protocol Server (Antigravity, Cursor, Claude Code)
 
 # Unified 14-layer audit across all verification engines
-python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --arch-db --performance --devops --observability --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md
+python -m ontrack.cli audit benchmarks/vulnerable_shop --functional --security --arch-db --performance --devops --observability --json .ontrack-reports/report.json --markdown .ontrack-reports/report.md --prompt-out .ontrack-reports/fix-prompt.txt
+
+# Generate a standalone plain-text (.txt) 14-layer diagnosis & AI agent fix prompt
+python -m ontrack.cli prompt benchmarks/vulnerable_shop --out .ontrack-reports/fix-prompt.txt
 
 # Self-evaluation benchmark & test suite
 python -m ontrack.cli benchmark benchmarks/vulnerable_shop
