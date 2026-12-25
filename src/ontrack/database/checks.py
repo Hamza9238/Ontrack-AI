@@ -98,7 +98,12 @@ class ArchitectureDeepAnalysisCheck:
         return any(stat.language == "Python" for stat in profile.languages)
 
     def run(self, ctx: CheckContext) -> CheckResult:
-        res = ArchitectureAnalyzer().analyze(ctx.root_path)
+        max_ce = int(ctx.get_param(self.layer, "max_efferent_coupling", 12))
+        max_lines = int(ctx.get_param(self.layer, "max_module_lines", 800))
+        res = ArchitectureAnalyzer(
+            max_efferent_coupling=max_ce,
+            max_module_lines=max_lines,
+        ).analyze(ctx.root_path)
         ev_id = ctx.next_evidence_id()
         # Exclude ARCH-001 cycles here because Phase 1's PythonDependencyGraphCheck already reports cycles
         non_cycle_issues = [i for i in res.issues if i.rule_id != "ARCH-001"]

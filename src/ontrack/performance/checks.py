@@ -207,6 +207,8 @@ class ScalingLoadBenchmarkCheck:
         return profile.has_backend_api or profile.has_containers_or_iac
 
     def run(self, ctx: CheckContext) -> CheckResult:
+        base_conc = int(ctx.get_param(self.layer, "base_concurrency", self._base_concurrency))
+        base_reqs = int(ctx.get_param(self.layer, "requests_per_stage", self._base_requests))
         engine = LoadTestEngine()
         profiles = [
             WorkloadProfile.BASELINE,
@@ -220,8 +222,8 @@ class ScalingLoadBenchmarkCheck:
                 self._api_url,
                 endpoint=self._endpoint or "/health",
                 profiles=profiles,
-                base_concurrency=self._base_concurrency,
-                base_requests=self._base_requests,
+                base_concurrency=base_conc,
+                base_requests=base_reqs,
             )
         else:
             report = engine.benchmark_project_asgi(
@@ -229,8 +231,8 @@ class ScalingLoadBenchmarkCheck:
                 asgi_target=self._asgi_app,
                 endpoint=self._endpoint,
                 profiles=profiles,
-                base_concurrency=self._base_concurrency,
-                base_requests=self._base_requests,
+                base_concurrency=base_conc,
+                base_requests=base_reqs,
             )
 
         ev_id = ctx.next_evidence_id()

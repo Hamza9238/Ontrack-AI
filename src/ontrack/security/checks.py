@@ -41,9 +41,24 @@ class SecurityDeepSastAndDepsCheck:
         return True
 
     def run(self, ctx: CheckContext) -> CheckResult:
-        sast_res = SastScanner().scan(ctx.root_path)
-        sec_res = SecretScanner().scan(ctx.root_path)
-        dep_res = DependencyAuditor().audit(ctx.root_path, ctx.profile.dependencies)
+        run_sast = bool(ctx.get_param(self.layer, "run_sast", True))
+        run_secrets = bool(ctx.get_param(self.layer, "run_secret_scan", True))
+        run_deps = bool(ctx.get_param(self.layer, "run_dependency_audit", True))
+        entropy_thr = float(ctx.get_param(self.layer, "entropy_threshold", 3.4))
+
+        from ontrack.security.models import DependencyAuditResult, SastScanResult, SecretScanResult
+
+        sast_res = SastScanner().scan(ctx.root_path) if run_sast else SastScanResult()
+        sec_res = (
+            SecretScanner().scan(ctx.root_path, entropy_threshold=entropy_thr)
+            if run_secrets
+            else SecretScanResult()
+        )
+        dep_res = (
+            DependencyAuditor().audit(ctx.root_path, ctx.profile.dependencies)
+            if run_deps
+            else DependencyAuditResult()
+        )
 
         ev_id = ctx.next_evidence_id()
         evidence = EvidenceRecord.create(

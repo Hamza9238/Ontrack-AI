@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ontrack.domain.discovery import ProjectProfile
 from ontrack.domain.layers import EngineeringLayer, VerificationMode
 from ontrack.domain.models import EvidenceRecord, Finding
+from ontrack.domain.parameters import get_default_parameters
 
 if TYPE_CHECKING:
     from ontrack.sandbox.artifacts import ArtifactStore
@@ -24,8 +25,19 @@ class CheckContext:
     run_id: str = "run-local"
     sandbox: SandboxBackend | None = None
     artifact_store: ArtifactStore | None = None
+    layer_parameters: dict[EngineeringLayer, dict[str, Any]] = field(default_factory=dict)
     evidence_counter: int = 0
     finding_counter: int = 0
+
+    def get_param(self, layer: EngineeringLayer, key: str, default: Any = None) -> Any:
+        """Read an effective testing parameter for a layer (user override or canonical default)."""
+        layer_cfg = self.layer_parameters.get(layer)
+        if layer_cfg is not None and key in layer_cfg:
+            return layer_cfg[key]
+        defaults = get_default_parameters(layer)
+        if key in defaults:
+            return defaults[key]
+        return default
 
     def next_evidence_id(self, prefix: str = "EVD") -> str:
         self.evidence_counter += 1

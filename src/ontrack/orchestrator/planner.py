@@ -10,6 +10,12 @@ from ontrack.domain.layers import (
     VerificationMode,
 )
 from ontrack.domain.models import ExecutionPlan, LayerExecutionPlan
+from ontrack.domain.parameters import (
+    AuditRunConfig,
+    DetectedLayerSpec,
+    LayerDetectionReport,
+    get_parameter_specs,
+)
 from ontrack.orchestrator.checks.base import LayerCheck
 
 LAYER_DEPENDENCIES: dict[EngineeringLayer, list[EngineeringLayer]] = {
@@ -125,7 +131,60 @@ class ExecutionPlanner:
 
         return True, "Default applicable layer."
 
-    def build_plan(self, profile: ProjectProfile) -> ExecutionPlan:
+    def detect_layers(
+        self,
+        profile: ProjectProfile,
+        *,
+        run_config: AuditRunConfig | None = None,
+    ) -> LayerDetectionReport:
+        """Auto-detect which of the 14 layers are present and return each layer's editable parameter specs."""
+        cfg = run_config or AuditRunConfig()
+        detected_layers: list[EngineeringLayer] = []
+        skipped_layers: list[EngineeringLayer] = []
+        specs: list[DetectedLayerSpec] = []
+
+        for defn in LAYER_CATALOG:
+            applicable, reason = self._evaluate_applicability(defn, profile)
+            if applicable:
+                detected_layers.append(defn.layer)
+            else:
+                skipped_layers.append(defn.layer)
+            matching_checks = [
+                chk.check_id
+                for chk in self._checks
+                if chk.layer == defn.layer and chk.is_applicable(profile)
+            ]
+            specs.append(
+                DetectedLayerSpec(
+                    order=defn.order,
+                    layer=defn.layer,
+                    display_name=defn.display_name,
+                    agent=defn.agent.value,
+                    detected=applicable,
+                    detection_reason=reason,
+                    planned_checks=matching_checks,
+                    parameter_specs=get_parameter_specs(defn.layer),
+                    effective_parameters=cfg.get_effective_parameters(defn.layer),
+                )
+            )
+
+        return LayerDetectionReport(
+            project_name=profile.project_name,
+            detected_layers=detected_layers,
+            skipped_layers=skipped_layers,
+            layers=specs,
+        )
+
+    def build_plan(
+        self,
+        profile: ProjectProfile,
+        *,
+        run_config: AuditRunConfig | None = None,
+    ) -> ExecutionPlan:
+        cfg = run_config or AuditRunConfig()
+        manual_mode = cfg.selection_mode == "manual"
+        manual_set = set(cfg.selected_layers)
+
         layer_plans: list[LayerExecutionPlan] = []
         has_runtime_or_sim = any(
             chk.verification_mode
@@ -137,6 +196,11 @@ class ExecutionPlanner:
         )
         notes: list[str] = [
             (
+                f"Layer selection mode: MANUAL ({len(manual_set)} layer(s) explicitly selected)."
+                if manual_mode
+                else "Layer selection mode: AUTO (layers automatically detected from discovered project profile)."
+            ),
+            (
                 "Execution plan includes deterministic static/config checks plus Phase 2 Docker sandbox checks."
                 if has_runtime_or_sim
                 else "Execution plan runs deterministic static analysis and configuration inspection (pass --sandbox to enable Docker sandbox checks)."
@@ -145,25 +209,56 @@ class ExecutionPlanner:
         ]
 
         for defn in LAYER_CATALOG:
-            applicable, reason = self._evaluate_applicability(defn, profile)
-            if not applicable:
-                layer_plans.append(
-                    LayerExecutionPlan(
-                        order=defn.order,
-                        layer=defn.layer,
-                        display_name=defn.display_name,
-                        assigned_agent=defn.agent,
-                        applicable=False,
-                        applicability_reason=reason,
-                        depends_on=LAYER_DEPENDENCIES.get(defn.layer, []),
+            auto_applicable, auto_reason = self._evaluate_applicability(defn, profile)
+            effective_params = cfg.get_effective_parameters(defn.layer)
+
+            if manual_mode:
+                if defn.layer not in manual_set:
+                    layer_plans.append(
+                        LayerExecutionPlan(
+                            order=defn.order,
+                            layer=defn.layer,
+                            display_name=defn.display_name,
+                            assigned_agent=defn.agent,
+                            applicable=auto_applicable,
+                            applicability_reason="Skipped by manual layer selection.",
+                            planned_checks=[],
+                            verification_modes_planned=[],
+                            verification_modes_unverified=(
+                                list(defn.required_for_full_pass) if auto_applicable else []
+                            ),
+                            depends_on=LAYER_DEPENDENCIES.get(defn.layer, []),
+                            parameters_used=effective_params,
+                        )
                     )
+                    continue
+                applicable = True
+                reason = (
+                    auto_reason
+                    if auto_applicable
+                    else f"Manually selected by user (auto-detection noted: {auto_reason})"
                 )
-                continue
+            else:
+                applicable, reason = auto_applicable, auto_reason
+                if not applicable:
+                    layer_plans.append(
+                        LayerExecutionPlan(
+                            order=defn.order,
+                            layer=defn.layer,
+                            display_name=defn.display_name,
+                            assigned_agent=defn.agent,
+                            applicable=False,
+                            applicability_reason=reason,
+                            depends_on=LAYER_DEPENDENCIES.get(defn.layer, []),
+                            parameters_used=effective_params,
+                        )
+                    )
+                    continue
 
             matching_checks = [
                 chk
                 for chk in self._checks
-                if chk.layer == defn.layer and chk.is_applicable(profile)
+                if chk.layer == defn.layer and (manual_mode or chk.is_applicable(profile))
             ]
             planned_ids = [chk.check_id for chk in matching_checks]
             planned_modes = sorted(
@@ -182,17 +277,19 @@ class ExecutionPlanner:
                     layer=defn.layer,
                     display_name=defn.display_name,
                     assigned_agent=defn.agent,
-                    applicable=True,
+                    applicable=applicable,
                     applicability_reason=reason,
                     planned_checks=planned_ids,
                     verification_modes_planned=planned_modes,
                     verification_modes_unverified=unverified_modes,
                     depends_on=LAYER_DEPENDENCIES.get(defn.layer, []),
+                    parameters_used=effective_params,
                 )
             )
 
         return ExecutionPlan(
             project_name=profile.project_name,
+            selection_mode=cfg.selection_mode,
             layers=layer_plans,
             notes=notes,
         )

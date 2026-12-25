@@ -67,7 +67,7 @@ class SystemDesignDocsCheck:
             structured_data={"doc_files": docs, "count": len(docs)},
         )
         findings: list[Finding] = []
-        if not docs:
+        if not docs and ctx.get_param(self.layer, "require_readme", True):
             findings.append(
                 Finding(
                     finding_id=ctx.next_finding_id(),
@@ -661,7 +661,7 @@ class DockerInfrastructureCheck:
                 )
 
                 effective_user = users[-1].lower() if users else "root"
-                if effective_user in {"root", "0", "0:0"}:
+                if effective_user in {"root", "0", "0:0"} and ctx.get_param(self.layer, "disallow_root_container", True):
                     findings.append(
                         Finding(
                             finding_id=ctx.next_finding_id(),
@@ -681,7 +681,7 @@ class DockerInfrastructureCheck:
                         )
                     )
 
-                if not has_healthcheck:
+                if not has_healthcheck and ctx.get_param(self.layer, "require_healthcheck", True):
                     findings.append(
                         Finding(
                             finding_id=ctx.next_finding_id(),
@@ -700,7 +700,7 @@ class DockerInfrastructureCheck:
                         )
                     )
 
-                if latest_lines:
+                if latest_lines and ctx.get_param(self.layer, "disallow_latest_tag", True):
                     findings.append(
                         Finding(
                             finding_id=ctx.next_finding_id(),
@@ -767,7 +767,7 @@ class DockerInfrastructureCheck:
                     )
                 )
 
-                if missing_limits:
+                if missing_limits and ctx.get_param(self.layer, "require_resource_limits", True):
                     findings.append(
                         Finding(
                             finding_id=ctx.next_finding_id(),
@@ -1265,7 +1265,7 @@ class ErrorLoggingStaticCheck:
         )
 
         findings: list[Finding] = []
-        if swallowed:
+        if swallowed and ctx.get_param(self.layer, "detect_swallowed_exceptions", True):
             findings.append(
                 Finding(
                     finding_id=ctx.next_finding_id(),

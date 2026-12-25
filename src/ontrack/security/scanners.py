@@ -457,7 +457,7 @@ class SecretScanner:
     )
     _PLACEHOLDERS = ("changeme", "example", "placeholder", "your_", "dummy", "xxx", "replace", "test_only", "localhost")
 
-    def scan(self, project_root: Path) -> SecretScanResult:
+    def scan(self, project_root: Path, *, entropy_threshold: float = 3.4) -> SecretScanResult:
         root = project_root.resolve()
         hits: list[SecretHit] = []
         seen_keys: set[tuple[str, int, str]] = set()
@@ -510,7 +510,7 @@ class SecretScanner:
                     if any(ph in val.lower() for ph in self._PLACEHOLDERS):
                         continue
                     ent = _shannon_entropy(val)
-                    if ent >= 3.4:
+                    if ent >= entropy_threshold:
                         key = (rel, lineno, "SECRET-ENTROPY")
                         if key not in seen_keys and not any(k[0] == rel and k[1] == lineno for k in seen_keys):
                             seen_keys.add(key)

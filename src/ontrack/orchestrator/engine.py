@@ -20,6 +20,7 @@ from ontrack.domain.models import (
     Severity,
     UnifiedAssessmentReport,
 )
+from ontrack.domain.parameters import AuditRunConfig, LayerDetectionReport
 from ontrack.orchestrator.checks.base import CheckContext, LayerCheck
 from ontrack.orchestrator.checks.static_baseline import get_default_checks
 from ontrack.orchestrator.planner import ExecutionPlanner
@@ -62,7 +63,31 @@ class AuditOrchestrator:
         alert_delivery_snapshot: AlertDeliverySnapshot | None = None,
         flakiness_runs: int = 1,
         min_coverage_pct: float = 60.0,
+        run_config: AuditRunConfig | None = None,
     ) -> None:
+        self._run_config: AuditRunConfig = run_config or AuditRunConfig()
+
+        # Propagate adjustable layer parameters into engine defaults unless explicitly overridden
+        testing_params = self._run_config.get_effective_parameters(EngineeringLayer.TESTING)
+        api_params = self._run_config.get_effective_parameters(EngineeringLayer.APIS_BACKEND)
+        fe_params = self._run_config.get_effective_parameters(EngineeringLayer.FRONTEND)
+
+        eff_flakiness = (
+            int(testing_params["flakiness_runs"])
+            if EngineeringLayer.TESTING in self._run_config.layer_parameters
+            and "flakiness_runs" in self._run_config.layer_parameters[EngineeringLayer.TESTING]
+            else flakiness_runs
+        )
+        eff_min_cov = (
+            float(testing_params["min_coverage_pct"])
+            if EngineeringLayer.TESTING in self._run_config.layer_parameters
+            and "min_coverage_pct" in self._run_config.layer_parameters[EngineeringLayer.TESTING]
+            else min_coverage_pct
+        )
+        eff_api_url = api_url or (str(api_params.get("api_url") or "") or None)
+        eff_asgi_app = asgi_app or (str(api_params.get("asgi_app") or "") or None)
+        eff_frontend_url = frontend_url or (str(fe_params.get("frontend_url") or "") or None)
+
         self._sandbox: SandboxBackend | None = (
             sandbox
             if sandbox is not None
@@ -82,11 +107,11 @@ class AuditOrchestrator:
 
                 self._checks.extend(
                     get_functional_checks(
-                        api_url=api_url,
-                        asgi_app=asgi_app,
-                        frontend_url=frontend_url,
-                        flakiness_runs=flakiness_runs,
-                        min_coverage_pct=min_coverage_pct,
+                        api_url=eff_api_url,
+                        asgi_app=eff_asgi_app,
+                        frontend_url=eff_frontend_url,
+                        flakiness_runs=eff_flakiness,
+                        min_coverage_pct=eff_min_cov,
                     )
                 )
             if enable_security:
@@ -94,8 +119,8 @@ class AuditOrchestrator:
 
                 self._checks.extend(
                     get_security_checks(
-                        api_url=api_url,
-                        asgi_app=asgi_app,
+                        api_url=eff_api_url,
+                        asgi_app=eff_asgi_app,
                         auth_policy=auth_policy,
                     )
                 )
@@ -107,15 +132,15 @@ class AuditOrchestrator:
                 from ontrack.performance.checks import get_phase6_checks
 
                 self._checks.extend(
-                    get_phase6_checks(api_url=api_url, asgi_app=asgi_app)
+                    get_phase6_checks(api_url=eff_api_url, asgi_app=eff_asgi_app)
                 )
             if enable_devops:
                 from ontrack.devops.checks import get_phase7_checks
 
                 self._checks.extend(
                     get_phase7_checks(
-                        api_url=api_url,
-                        asgi_app=asgi_app,
+                        api_url=eff_api_url,
+                        asgi_app=eff_asgi_app,
                         cloud_snapshot=cloud_snapshot,
                         github_snapshot=github_snapshot,
                     )
@@ -125,14 +150,26 @@ class AuditOrchestrator:
 
                 self._checks.extend(
                     get_phase8_checks(
-                        api_url=api_url,
-                        asgi_app=asgi_app,
+                        api_url=eff_api_url,
+                        asgi_app=eff_asgi_app,
                         error_endpoint=error_endpoint,
                         delivery_snapshot=alert_delivery_snapshot,
                     )
                 )
         self._discovery = ProjectDiscoveryEngine()
         self._planner = ExecutionPlanner(self._checks)
+
+    def detect_workspace_layers(
+        self,
+        target: str | Path,
+        *,
+        run_config: AuditRunConfig | None = None,
+    ) -> LayerDetectionReport:
+        """Auto-detect which of the 14 layers exist in `target` along with each layer's editable parameters."""
+        cfg = run_config or self._run_config
+        with open_project_source(target) as workspace:
+            structure = self._discovery.scan_workspace(workspace)
+            return self._planner.detect_layers(structure.profile, run_config=cfg)
 
     def _compute_release_decision(
         self,
@@ -207,25 +244,35 @@ class AuditOrchestrator:
             not_applicable_layers=not_applicable,
         )
 
-    def audit_workspace_path(self, target: str | Path) -> UnifiedAssessmentReport:
-        """Run a full discovery, planning, and evidence-backed 14-layer audit."""
+    def audit_workspace_path(
+        self,
+        target: str | Path,
+        *,
+        run_config: AuditRunConfig | None = None,
+    ) -> UnifiedAssessmentReport:
+        """Run a full discovery, planning (auto or manual), and evidence-backed 14-layer audit."""
+        cfg = run_config or self._run_config
         report_id = f"OTR-{uuid.uuid4().hex[:10].upper()}"
         with open_project_source(target) as workspace:
             structure = self._discovery.scan_workspace(workspace)
             profile = structure.profile
-            plan = self._planner.build_plan(profile)
+            plan = self._planner.build_plan(profile, run_config=cfg)
 
             artifact_store = (
                 ArtifactStore(self._artifacts_dir or Path(".ontrack-artifacts"))
                 if self._sandbox is not None
                 else None
             )
+            effective_layer_params = {
+                lp.layer: dict(lp.parameters_used) for lp in plan.layers
+            }
             ctx = CheckContext(
                 root_path=workspace.root_path,
                 profile=profile,
                 run_id=report_id.lower(),
                 sandbox=self._sandbox,
                 artifact_store=artifact_store,
+                layer_parameters=effective_layer_params,
             )
             checks_by_id = {chk.check_id: chk for chk in self._checks}
 
@@ -244,11 +291,20 @@ class AuditOrchestrator:
                             assigned_agent=layer_plan.assigned_agent,
                             status=LayerStatus.NOT_APPLICABLE,
                             status_reason=layer_plan.applicability_reason,
+                            parameters_used=dict(layer_plan.parameters_used),
                         )
                     )
                     continue
 
                 if not layer_plan.planned_checks:
+                    reason_txt = (
+                        layer_plan.applicability_reason
+                        if layer_plan.applicability_reason == "Skipped by manual layer selection."
+                        else (
+                            "Applicable layer, but no automated checks are configured for the "
+                            "current verification stage (requires runtime/sandbox or integration tools)."
+                        )
+                    )
                     layer_assessments.append(
                         LayerAssessment(
                             order=layer_plan.order,
@@ -256,12 +312,10 @@ class AuditOrchestrator:
                             display_name=layer_plan.display_name,
                             assigned_agent=layer_plan.assigned_agent,
                             status=LayerStatus.NOT_TESTED,
-                            status_reason=(
-                                "Applicable layer, but no automated checks are configured for the "
-                                "current verification stage (requires runtime/sandbox or integration tools)."
-                            ),
+                            status_reason=reason_txt,
                             checks_not_executed=list(defn.key_checks),
                             unverified_modes=list(defn.required_for_full_pass),
+                            parameters_used=dict(layer_plan.parameters_used),
                         )
                     )
                     continue
@@ -333,6 +387,7 @@ class AuditOrchestrator:
                         unverified_modes=unverified_modes,
                         evidence_ids=layer_evidence_ids,
                         finding_ids=[f.finding_id for f in layer_findings],
+                        parameters_used=dict(layer_plan.parameters_used),
                     )
                 )
 
@@ -373,6 +428,7 @@ def run_audit(
     alert_delivery_snapshot: AlertDeliverySnapshot | None = None,
     flakiness_runs: int = 1,
     min_coverage_pct: float = 60.0,
+    run_config: AuditRunConfig | None = None,
 ) -> UnifiedAssessmentReport:
     """Convenience entry point to run a 14-layer audit against a target project."""
     return AuditOrchestrator(
@@ -395,4 +451,5 @@ def run_audit(
         alert_delivery_snapshot=alert_delivery_snapshot,
         flakiness_runs=flakiness_runs,
         min_coverage_pct=min_coverage_pct,
-    ).audit_workspace_path(target)
+        run_config=run_config,
+    ).audit_workspace_path(target, run_config=run_config)
