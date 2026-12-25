@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ontrack-ai": {
+      "command": "python",
+      "args": ["-m", "ontrack.cli", "mcp", "serve"],
+      "env": {
+        "PYTHONPATH": "src"
+      }
+    }
+  }
+}

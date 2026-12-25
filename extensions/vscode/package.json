@@ -1,0 +1,112 @@
+{
+  "name": "ontrack-ai",
+  "displayName": "OnTrack AI — 14-Layer Engineering Audit",
+  "description": "Inspect and test projects across all 14 engineering layers with auto-detected or manual layer selection, adjustable per-layer testing parameters, inline diagnostics, and human-approved remediation Quick Fixes.",
+  "version": "0.1.0",
+  "publisher": "ontrack-ai",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Testing",
+    "Debuggers",
+    "Other"
+  ],
+  "keywords": [
+    "audit",
+    "security",
+    "architecture",
+    "testing",
+    "production-readiness",
+    "sast",
+    "sarif",
+    "ontrack"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ontrack-ai",
+          "title": "OnTrack AI",
+          "icon": "media/ontrack-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "ontrack-ai": [
+        {
+          "type": "webview",
+          "id": "ontrack.auditPanel",
+          "name": "14-Layer Audit & Parameters"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "ontrack.detectLayers",
+        "title": "OnTrack AI: Auto-Detect Project Layers & Parameters"
+      },
+      {
+        "command": "ontrack.runAudit",
+        "title": "OnTrack AI: Run 14-Layer Engineering Audit"
+      },
+      {
+        "command": "ontrack.planRemediation",
+        "title": "OnTrack AI: Preview Remediation Unified Diffs"
+      }
+    ],
+    "configuration": {
+      "title": "OnTrack AI",
+      "properties": {
+        "ontrack.pythonPath": {
+          "type": "string",
+          "default": "python",
+          "description": "Python interpreter used to launch the OnTrack AI LSP server (`python -m ontrack.cli lsp`)."
+        },
+        "ontrack.selectionMode": {
+          "type": "string",
+          "enum": ["auto", "manual"],
+          "default": "auto",
+          "description": "Automatically detect and test layers present in the project, or manually pick specific layers."
+        },
+        "ontrack.selectedLayers": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Engineering layer IDs tested when `ontrack.selectionMode` is set to `manual`."
+        },
+        "ontrack.layerParameters": {
+          "type": "object",
+          "default": {},
+          "description": "Per-layer adjustable testing parameters, e.g. `{\"testing\": {\"min_coverage_pct\": 80}}`."
+        },
+        "ontrack.allPhases": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable deep Phase 3-8 verification engines (functional, security, arch/DB, performance, devops, observability)."
+        },
+        "ontrack.runOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically refresh inline OnTrack AI diagnostics when saving files."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.7.0"
+  }
+}

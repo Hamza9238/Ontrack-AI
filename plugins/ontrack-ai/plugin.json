@@ -1,0 +1,16 @@
+{
+  "name": "ontrack-ai",
+  "displayName": "OnTrack AI — 14-Layer Audit",
+  "version": "0.1.0",
+  "description": "Audit software projects across all 14 engineering layers with auto-detected or manual layer selection, adjustable per-layer testing parameters, and human-approved remediation diffs.",
+  "author": {
+    "name": "OnTrack AI"
+  },
+  "repository": "https://github.com/Hamza9238/Ontrack-AI",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Auto-detect which of the 14 engineering layers exist in this project and show their testing parameters",
+    "Run a manual OnTrack AI audit on security and auth_permissions with custom thresholds",
+    "Preview dry-run remediation diffs for confirmed blockers in this workspace"
+  ]
+}
