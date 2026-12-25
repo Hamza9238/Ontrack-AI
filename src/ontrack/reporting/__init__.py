@@ -31,11 +31,18 @@ from ontrack.reporting.console import (
     render_test_suite_run,
     render_unified_report,
 )
-from ontrack.reporting.exporters import export_report_json, export_report_markdown
+from ontrack.reporting.exporters import (
+    export_report_agent_brief,
+    export_report_json,
+    export_report_markdown,
+    format_agent_fix_brief,
+)
 
 __all__ = [
+    "export_report_agent_brief",
     "export_report_json",
     "export_report_markdown",
+    "format_agent_fix_brief",
     "render_agent_roster",
     "render_api_audit",
     "render_architecture_audit",
