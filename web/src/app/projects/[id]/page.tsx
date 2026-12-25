@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { FindingsInspector } from "@/components/FindingsInspector";
+import { LayerConfigPanel } from "@/components/LayerConfigPanel";
 import { LayerMatrix } from "@/components/LayerMatrix";
 import { RemediationReviewPanel } from "@/components/RemediationReviewPanel";
 import { ontrackApi } from "@/lib/api";
@@ -60,7 +61,15 @@ export default function ProjectDetailPage() {
     void refresh();
   }, [refresh]);
 
-  async function trigger(mode: "standard" | "multi_agent", allPhases: boolean) {
+  async function trigger(
+    mode: "standard" | "multi_agent",
+    allPhases: boolean,
+    extra?: {
+      selection_mode?: "auto" | "manual";
+      selected_layers?: string[];
+      layer_parameters?: Record<string, Record<string, unknown>>;
+    },
+  ) {
     setBusy(true);
     setError(null);
     try {
@@ -68,6 +77,7 @@ export default function ProjectDetailPage() {
         mode,
         all_phases: allPhases,
         run_async: false,
+        ...extra,
       });
       await refresh();
       await loadScan(created.id);
@@ -119,6 +129,18 @@ export default function ProjectDetailPage() {
           {error}
         </p>
       )}
+
+      <LayerConfigPanel
+        projectId={projectId}
+        busy={busy}
+        onRunConfiguredScan={(cfg) =>
+          void trigger("standard", cfg.all_phases, {
+            selection_mode: cfg.selection_mode,
+            selected_layers: cfg.selected_layers,
+            layer_parameters: cfg.layer_parameters,
+          })
+        }
+      />
 
       {scans.length > 0 && (
         <section className="rounded-xl border border-slate-700 bg-slate-900/70 p-4">

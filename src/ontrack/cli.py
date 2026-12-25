@@ -27,6 +27,8 @@ from ontrack.devops.infra import InfraDeploymentAuditor
 from ontrack.devops.models import CloudSnapshot, GitHubGovernanceSnapshot
 from ontrack.discovery.ingest import open_project_source
 from ontrack.discovery.scanner import discover_project
+from ontrack.domain.layers import EngineeringLayer
+from ontrack.domain.parameters import AuditRunConfig, parse_param_overrides
 from ontrack.observability.checks import get_phase8_checks
 from ontrack.observability.logs import LogObservabilityAnalyzer
 from ontrack.observability.models import AlertDeliverySnapshot
@@ -59,10 +61,12 @@ from ontrack.reporting.console import (
     render_frontend_audit,
     render_hosting_audit,
     render_layer_catalog,
+    render_layer_detection,
     render_load_test_report,
     render_log_audit,
     render_monitoring_audit,
     render_multi_agent_report,
+    render_parameter_catalog,
     render_regression_diff,
     render_release_gate,
     render_remediation_report,
@@ -157,6 +161,11 @@ integrate_app = typer.Typer(
     help="Phase 12 Production Integrations: CI/CD SARIF gate, cloud read-only inspection, schedules, notifications, and multi-project fleet.",
     no_args_is_help=True,
 )
+mcp_app = typer.Typer(
+    name="mcp",
+    help="Model Context Protocol (MCP) server for AI code editors (Antigravity, Cursor, Windsurf, Claude Code, VS Code).",
+    no_args_is_help=True,
+)
 app.add_typer(sandbox_app, name="sandbox")
 app.add_typer(test_app, name="test")
 app.add_typer(security_app, name="security")
@@ -169,6 +178,7 @@ app.add_typer(agents_app, name="agents")
 app.add_typer(remediate_app, name="remediate")
 app.add_typer(web_app, name="web")
 app.add_typer(integrate_app, name="integrate")
+app.add_typer(mcp_app, name="mcp")
 console = Console()
 
 
@@ -212,6 +222,49 @@ def version_cmd() -> None:
 def layers_cmd() -> None:
     """List all 14 engineering layers, assigned agents, and required verification modes."""
     render_layer_catalog(console)
+
+
+@app.command("params")
+def params_cmd(
+    layer: Optional[str] = typer.Argument(
+        None, help="Optional layer ID (e.g. 'security', 'testing', 'scaling') to filter parameters."
+    ),
+) -> None:
+    """Display all adjustable per-layer testing parameters, defaults, bounds, and descriptions."""
+    target_layer: EngineeringLayer | None = None
+    if layer is not None:
+        try:
+            target_layer = EngineeringLayer(layer.strip().lower())
+        except ValueError as exc:
+            raise typer.BadParameter(f"Unknown engineering layer: {layer}") from exc
+    render_parameter_catalog(target_layer, console)
+
+
+@app.command("detect")
+def detect_cmd(
+    target: str = typer.Argument(..., help="Path to local directory, .zip archive, or Git URL."),
+    all_phases: bool = typer.Option(False, "--all-phases", help="Include Phase 3-8 checks in detection."),
+    json_out: Optional[Path] = typer.Option(
+        None, "--json", "-j", help="Optional path to save LayerDetectionReport JSON."
+    ),
+) -> None:
+    """Auto-detect which of the 14 engineering layers exist in a project and display their testing parameters."""
+    from ontrack.orchestrator.engine import AuditOrchestrator
+
+    orch = AuditOrchestrator(
+        enable_functional=all_phases,
+        enable_security=all_phases,
+        enable_arch_db=all_phases,
+        enable_performance=all_phases,
+        enable_devops=all_phases,
+        enable_observability=all_phases,
+    )
+    report = orch.detect_workspace_layers(target)
+    render_layer_detection(report, console)
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[green]Saved layer detection JSON to {json_out}[/green]")
 
 
 @app.command("discover")
@@ -345,6 +398,23 @@ def audit_cmd(
     min_coverage: float = typer.Option(
         60.0, "--min-coverage", min=0.0, max=100.0, help="Minimum acceptable line coverage percentage."
     ),
+    mode: str = typer.Option(
+        "auto",
+        "--mode",
+        help="Layer selection mode: 'auto' (auto-detect present layers) or 'manual' (only test --layer selections).",
+    ),
+    layer: Optional[list[str]] = typer.Option(
+        None,
+        "--layer",
+        "-l",
+        help="Manually select specific engineering layer(s) to test (implies --mode manual when provided).",
+    ),
+    param: Optional[list[str]] = typer.Option(
+        None,
+        "--param",
+        "-p",
+        help="Adjust a per-layer testing parameter as `<layer>.<key>=<value>` (repeatable, e.g. `hosting_cloud.require_healthcheck=false`).",
+    ),
     artifacts_dir: Path = typer.Option(
         Path(".ontrack-artifacts"),
         "--artifacts-dir",
@@ -358,6 +428,24 @@ def audit_cmd(
     ),
 ) -> None:
     """Run a 14-layer evidence-backed engineering assessment on a target project."""
+    sel_layers: list[EngineeringLayer] = []
+    for raw_l in layer or []:
+        try:
+            sel_layers.append(EngineeringLayer(raw_l.strip().lower()))
+        except ValueError as exc:
+            raise typer.BadParameter(f"Unknown engineering layer '{raw_l}'.") from exc
+
+    effective_mode = "manual" if (sel_layers or mode.strip().lower() == "manual") else "auto"
+    try:
+        param_overrides = parse_param_overrides(list(param or []))
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    run_config = AuditRunConfig(
+        selection_mode=effective_mode,  # type: ignore[arg-type]
+        selected_layers=sel_layers,
+        layer_parameters=param_overrides,
+    )
     report = run_audit(
         target,
         enable_sandbox=sandbox,
@@ -378,6 +466,7 @@ def audit_cmd(
         alert_delivery_snapshot=_load_alert_delivery_snapshot(alert_delivery_snapshot),
         flakiness_runs=flakiness_runs,
         min_coverage_pct=min_coverage,
+        run_config=run_config,
     )
     render_unified_report(report, console)
 
@@ -1168,6 +1257,22 @@ def integrate_schedule_eval_cmd(
     for idx, dt in enumerate(upcoming, start=1):
         tbl.add_row(str(idx), dt.isoformat())
     console.print(tbl)
+
+
+@app.command("lsp")
+def lsp_cmd() -> None:
+    """Start OnTrack AI's universal Language Server Protocol (LSP) server over stdio."""
+    from ontrack.lsp.server import serve_lsp_stdio
+
+    serve_lsp_stdio()
+
+
+@mcp_app.command("serve")
+def mcp_serve_cmd() -> None:
+    """Start OnTrack AI's Model Context Protocol (MCP) server over stdio for AI code editors."""
+    from ontrack.mcp.server import serve_mcp_stdio
+
+    serve_mcp_stdio()
 
 
 if __name__ == "__main__":

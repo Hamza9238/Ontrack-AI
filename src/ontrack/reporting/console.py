@@ -15,13 +15,17 @@ from ontrack.architecture.models import (
 from ontrack.database.models import DatabaseAuditResult
 from ontrack.devops.models import DevOpsAuditResult, HostingAuditResult
 from ontrack.domain.discovery import ProjectStructureReport
-from ontrack.domain.layers import AGENT_REGISTRY, LAYER_CATALOG
+from ontrack.domain.layers import AGENT_REGISTRY, LAYER_CATALOG, EngineeringLayer
 from ontrack.domain.models import (
     ExecutionPlan,
     LayerStatus,
     ReadinessVerdict,
     Severity,
     UnifiedAssessmentReport,
+)
+from ontrack.domain.parameters import (
+    LayerDetectionReport,
+    get_parameter_specs,
 )
 from ontrack.integrations.models import FleetReadinessReport, ReleaseGateResult
 from ontrack.observability.models import LogAuditResult, MonitoringAuditResult
@@ -1337,4 +1341,73 @@ def render_fleet_report(report: FleetReadinessReport, console: Console) -> None:
         for layer_name, count in report.layer_failure_heatmap.items():
             h_tbl.add_row(layer_name, str(count))
         console.print(h_tbl)
+
+
+def render_layer_detection(report: LayerDetectionReport, console: Console) -> None:
+    """Render auto-detected layers and adjustable per-layer testing parameters."""
+    header = (
+        f"[bold]Project:[/bold] {report.project_name}\n"
+        f"[bold]Auto-Detected Layers ({len(report.detected_layers)}/14):[/bold] "
+        f"{', '.join(l.value for l in report.detected_layers) or 'none'}\n"
+        f"[bold]Skipped / Not Present ({len(report.skipped_layers)}):[/bold] "
+        f"{', '.join(l.value for l in report.skipped_layers) or 'none'}"
+    )
+    console.print(
+        Panel(
+            header,
+            title="OnTrack AI - Auto-Detected Engineering Layers & Testing Parameters",
+            border_style="cyan",
+        )
+    )
+    tbl = Table(title="14 Engineering Layers & Active Testing Parameters", show_lines=True)
+    tbl.add_column("#", justify="right")
+    tbl.add_column("Layer", style="bold cyan", overflow="fold")
+    tbl.add_column("Detected")
+    tbl.add_column("Detection Evidence", overflow="fold")
+    tbl.add_column("Adjustable Parameters (key=default)", overflow="fold")
+    for item in report.layers:
+        det_txt = Text("DETECTED", style="bold green") if item.detected else Text("NOT PRESENT", style="dim")
+        params_str = ", ".join(
+            f"{k}={v}" for k, v in item.effective_parameters.items()
+        )
+        tbl.add_row(
+            str(item.order),
+            f"{item.display_name}\n({item.layer.value})",
+            det_txt,
+            item.detection_reason,
+            params_str,
+        )
+    console.print(tbl)
+
+
+def render_parameter_catalog(
+    layer: EngineeringLayer | None,
+    console: Console,
+) -> None:
+    """Render all configurable testing parameters, defaults, bounds, and descriptions."""
+    targets = [d for d in LAYER_CATALOG if layer is None or d.layer == layer]
+    tbl = Table(title="OnTrack AI - Configurable Per-Layer Testing Parameters", show_lines=True)
+    tbl.add_column("Layer", style="bold cyan", overflow="fold")
+    tbl.add_column("Parameter Key", style="bold", overflow="fold")
+    tbl.add_column("Type")
+    tbl.add_column("Default")
+    tbl.add_column("Bounds / Choices", overflow="fold")
+    tbl.add_column("Description", overflow="fold")
+    for defn in targets:
+        for spec in get_parameter_specs(defn.layer):
+            if spec.choices:
+                bounds = ", ".join(spec.choices)
+            elif spec.min_value is not None or spec.max_value is not None:
+                bounds = f"[{spec.min_value}..{spec.max_value}] {spec.unit}".strip()
+            else:
+                bounds = spec.unit or "-"
+            tbl.add_row(
+                defn.layer.value,
+                spec.key,
+                spec.param_type.value,
+                str(spec.default),
+                bounds,
+                spec.description,
+            )
+    console.print(tbl)
 

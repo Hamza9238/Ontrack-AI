@@ -99,6 +99,24 @@
         </div>
       </div>
 
+      <div id="config-section" class="card hidden" aria-label="Layer Selection and Parameters">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+          <div>
+            <h2 style="margin:0;">Auto-Detected Layers &amp; Adjustable Testing Parameters</h2>
+            <p class="muted" style="margin:0.25rem 0 0;">Choose Auto-Detect or Manual mode and adjust thresholds per layer before running the audit.</p>
+          </div>
+          <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+            <label for="cfg-mode" style="margin:0;">Mode:</label>
+            <select id="cfg-mode" style="width:auto;margin:0;">
+              <option value="auto">Auto-Detect Layers</option>
+              <option value="manual">Manual Layer Selection</option>
+            </select>
+            <button id="run-configured-btn" type="button">Run Configured Audit</button>
+          </div>
+        </div>
+        <div id="cfg-layers-grid" class="layer-grid" style="margin-top:1rem;"></div>
+      </div>
+
       <div id="report-section" class="card hidden">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
           <div>
@@ -126,7 +144,7 @@
   </main>
 
   <script>
-    const state = { token: localStorage.getItem("ontrack_token") || "", user: null, activeProjectId: null, activeScanId: null };
+    const state = { token: localStorage.getItem("ontrack_token") || "", user: null, activeProjectId: null, activeScanId: null, detectedLayers: [], manualSelected: new Set(), paramOverrides: {} };
 
     async function api(path, opts = {}) {
       const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
@@ -177,13 +195,17 @@
             <strong>${esc(p.name)}</strong> <span class="badge badge-${esc(p.latest_verdict || "NOT_TESTED")}">${esc(p.latest_verdict || "UNSCANNED")}</span>
             <div class="muted">${esc(p.source_uri)} (${p.scan_count} scan(s))</div>
           </div>
-          <div style="display:flex;gap:0.4rem;">
+          <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+            <button type="button" class="secondary" data-configure="${esc(p.id)}">Layers &amp; Params</button>
             <button type="button" data-scan="${esc(p.id)}" data-mode="standard">Scan</button>
             <button type="button" class="secondary" data-scan="${esc(p.id)}" data-mode="multi_agent">AI Agents</button>
             ${p.latest_scan_id ? `<button type="button" class="secondary" data-view="${esc(p.latest_scan_id)}" data-proj="${esc(p.id)}">Report</button>` : ""}
           </div>
         </div>`).join("");
 
+      container.querySelectorAll("[data-configure]").forEach((btn) => {
+        btn.addEventListener("click", () => openLayerConfig(btn.dataset.configure));
+      });
       container.querySelectorAll("[data-scan]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           btn.disabled = true; btn.textContent = "Scanning...";
@@ -201,6 +223,74 @@
         btn.addEventListener("click", () => openScan(btn.dataset.proj, btn.dataset.view));
       });
     }
+
+    function renderConfigLayers() {
+      const mode = document.getElementById("cfg-mode").value;
+      const grid = document.getElementById("cfg-layers-grid");
+      grid.innerHTML = state.detectedLayers.map((l) => {
+        const checked = mode === "auto" ? l.detected : state.manualSelected.has(l.layer);
+        const eff = Object.assign({}, l.effective_parameters, state.paramOverrides[l.layer] || {});
+        const controls = (l.parameter_specs || []).map((p) => {
+          const val = eff[p.key];
+          if (p.param_type === "bool") {
+            return `<label style="display:flex;gap:0.4rem;align-items:center;"><input style="width:auto;margin:0;" type="checkbox" data-clayer="${esc(l.layer)}" data-ckey="${esc(p.key)}" data-ctype="bool" ${val ? "checked" : ""} /> ${esc(p.label)}</label><div class="muted" style="font-size:0.75rem;margin-bottom:0.4rem;">${esc(p.description)}</div>`;
+          }
+          const t = (p.param_type === "int" || p.param_type === "float") ? "number" : "text";
+          return `<label>${esc(p.label)} ${p.unit ? "(" + esc(p.unit) + ")" : ""}</label><input type="${t}" step="${p.param_type === "float" ? "0.1" : "1"}" value="${esc(Array.isArray(val) ? val.join(", ") : val)}" data-clayer="${esc(l.layer)}" data-ckey="${esc(p.key)}" data-ctype="${esc(p.param_type)}" />`;
+        }).join("");
+        return `<div class="card" style="padding:0.85rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <label style="display:flex;gap:0.4rem;align-items:center;color:var(--text);margin:0;">
+              <input style="width:auto;margin:0;" type="checkbox" data-csel="${esc(l.layer)}" ${checked ? "checked" : ""} ${mode === "auto" ? "disabled" : ""} />
+              <strong>${l.order}. ${esc(l.display_name)}</strong>
+            </label>
+            <span class="badge ${l.detected ? "badge-PASS" : "badge-NOT_APPLICABLE"}">${l.detected ? "DETECTED" : "NOT PRESENT"}</span>
+          </div>
+          <div class="muted" style="font-size:0.78rem;margin:0.35rem 0;">${esc(l.detection_reason)}</div>
+          <details><summary style="cursor:pointer;color:var(--accent);font-size:0.8rem;">Parameters (${(l.parameter_specs || []).length})</summary><div style="margin-top:0.5rem;">${controls}</div></details>
+        </div>`;
+      }).join("");
+
+      grid.querySelectorAll("[data-csel]").forEach((cb) => {
+        cb.addEventListener("change", (e) => {
+          if (e.target.checked) state.manualSelected.add(e.target.dataset.csel);
+          else state.manualSelected.delete(e.target.dataset.csel);
+        });
+      });
+      grid.querySelectorAll("[data-ckey]").forEach((el) => {
+        el.addEventListener("change", (e) => {
+          const ly = e.target.dataset.clayer, k = e.target.dataset.ckey, tp = e.target.dataset.ctype;
+          const v = tp === "bool" ? e.target.checked : (tp === "int" ? parseInt(e.target.value, 10) : (tp === "float" ? parseFloat(e.target.value) : e.target.value));
+          state.paramOverrides[ly] = Object.assign({}, state.paramOverrides[ly], { [k]: v });
+        });
+      });
+    }
+
+    async function openLayerConfig(projectId) {
+      state.activeProjectId = projectId;
+      state.paramOverrides = {};
+      const det = await api(`/api/v1/projects/${projectId}/detect-layers`);
+      state.detectedLayers = det.layers || [];
+      state.manualSelected = new Set(det.detected_layers || []);
+      document.getElementById("config-section").classList.remove("hidden");
+      renderConfigLayers();
+    }
+
+    document.getElementById("cfg-mode").addEventListener("change", renderConfigLayers);
+    document.getElementById("run-configured-btn").addEventListener("click", async () => {
+      if (!state.activeProjectId) return;
+      const scan = await api(`/api/v1/projects/${state.activeProjectId}/scans`, {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "standard",
+          selection_mode: document.getElementById("cfg-mode").value,
+          selected_layers: Array.from(state.manualSelected),
+          layer_parameters: state.paramOverrides,
+        }),
+      });
+      await loadProjects();
+      await openScan(state.activeProjectId, scan.id);
+    });
 
     async function openScan(projectId, scanId) {
       state.activeProjectId = projectId;

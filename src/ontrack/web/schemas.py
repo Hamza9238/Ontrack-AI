@@ -88,6 +88,9 @@ class ProjectResponse(BaseModel):
 
 class ScanTriggerRequest(BaseModel):
     mode: Literal["standard", "multi_agent"] = "standard"
+    selection_mode: Literal["auto", "manual"] = "auto"
+    selected_layers: list[str] = Field(default_factory=list)
+    layer_parameters: dict[str, dict[str, Any]] = Field(default_factory=dict)
     all_phases: bool = False
     functional: bool = False
     security: bool = False

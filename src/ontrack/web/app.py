@@ -30,8 +30,10 @@ from sqlalchemy.orm import Session
 
 from ontrack import __version__
 from ontrack.domain.layers import AGENT_REGISTRY, LAYER_CATALOG
+from ontrack.domain.parameters import export_parameter_catalog
 from ontrack.integrations.github import parse_github_webhook, verify_github_signature
 from ontrack.integrations.scheduler import CronExpression
+from ontrack.orchestrator.engine import AuditOrchestrator
 from ontrack.remediation.engine import RemediationEngine
 from ontrack.web.auth import (
     create_token,
@@ -381,6 +383,11 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
             for d in AGENT_REGISTRY.values()
         ]
 
+    @app.get("/api/v1/catalog/parameters")
+    def catalog_parameters() -> list[dict[str, Any]]:
+        """Return adjustable testing parameter schemas for all 14 engineering layers."""
+        return export_parameter_catalog()
+
     # ---- Authentication & RBAC ----
     @app.post("/api/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
     def register(req: RegisterRequest, db: Session = Depends(get_db)) -> TokenResponse:
@@ -576,6 +583,25 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
         db.delete(project)
         db.commit()
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.get("/api/v1/projects/{project_id}/detect-layers")
+    def detect_project_layers(
+        project_id: str,
+        all_phases: bool = Query(default=False),
+        user: UserModel = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict[str, Any]:
+        """Auto-detect which of the 14 engineering layers exist in a project plus editable test parameters."""
+        project = _get_authorized_project(db, project_id, user, require_write=False)
+        orch = AuditOrchestrator(
+            enable_functional=all_phases,
+            enable_security=all_phases,
+            enable_arch_db=all_phases,
+            enable_performance=all_phases,
+            enable_devops=all_phases,
+            enable_observability=all_phases,
+        )
+        return orch.detect_workspace_layers(project.source_uri).model_dump(mode="json")
 
     # ---- Scans & Interactive 14-Layer Reports ----
     @app.post(

@@ -89,10 +89,40 @@ export const ontrackApi = {
       body: JSON.stringify(payload),
     });
   },
+  detectProjectLayers(projectId: string, allPhases = false) {
+    return request<{
+      project_name: string;
+      detected_layers: string[];
+      skipped_layers: string[];
+      layers: Array<{
+        order: number;
+        layer: string;
+        display_name: string;
+        agent: string;
+        detected: boolean;
+        detection_reason: string;
+        parameter_specs: Array<{
+          key: string;
+          label: string;
+          param_type: "bool" | "int" | "float" | "string" | "enum" | "list";
+          default: unknown;
+          description: string;
+          min_value?: number | null;
+          max_value?: number | null;
+          choices?: string[];
+          unit?: string;
+        }>;
+        effective_parameters: Record<string, unknown>;
+      }>;
+    }>(`/api/v1/projects/${projectId}/detect-layers?all_phases=${allPhases}`);
+  },
   triggerScan(
     projectId: string,
     payload: {
       mode?: "standard" | "multi_agent";
+      selection_mode?: "auto" | "manual";
+      selected_layers?: string[];
+      layer_parameters?: Record<string, Record<string, unknown>>;
       all_phases?: boolean;
       run_async?: boolean;
     } = {},

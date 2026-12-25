@@ -10,6 +10,8 @@ from pathlib import Path
 from celery import Celery
 
 from ontrack.agents.workflow import MultiAgentWorkflow
+from ontrack.domain.layers import EngineeringLayer
+from ontrack.domain.parameters import AuditRunConfig, merge_layer_parameters
 from ontrack.integrations.scheduler import CronExpression
 from ontrack.orchestrator.engine import AuditOrchestrator
 from ontrack.web.database import (
@@ -78,14 +80,30 @@ def execute_scan_job(scan_id: str, database_url: str, artifact_dir: str) -> str:
             }
 
             try:
+                sel_mode = str(opts.get("selection_mode") or "auto")
+                sel_layers = [
+                    EngineeringLayer(str(l))
+                    for l in (opts.get("selected_layers") or [])
+                ]
+                raw_lp = opts.get("layer_parameters") or {}
+                layer_params = {
+                    EngineeringLayer(str(k)): merge_layer_parameters(EngineeringLayer(str(k)), v)
+                    for k, v in raw_lp.items()
+                    if isinstance(v, dict)
+                }
+                run_cfg = AuditRunConfig(
+                    selection_mode="manual" if sel_mode == "manual" else "auto",
+                    selected_layers=sel_layers,
+                    layer_parameters=layer_params,
+                )
                 art_path = Path(artifact_dir)
                 if scan.mode == "multi_agent":
                     workflow = MultiAgentWorkflow(**phase_flags)
                     ma_report = workflow.run(project.source_uri)
                     persist_multi_agent_report(db, scan, ma_report, art_path)
                 else:
-                    orch = AuditOrchestrator(**phase_flags)
-                    report = orch.audit_workspace_path(project.source_uri)
+                    orch = AuditOrchestrator(**phase_flags, run_config=run_cfg)
+                    report = orch.audit_workspace_path(project.source_uri, run_config=run_cfg)
                     persist_assessment_report(db, scan, report, art_path)
                 return "completed"
             except Exception as exc:
