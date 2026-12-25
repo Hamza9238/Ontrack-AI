@@ -2,7 +2,131 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg-canvas: #090a0d;
+  --surface-1: #111318;
+  --surface-2: #171a22;
+  --surface-well: #06070a;
+  --line-subtle: #232834;
+  --line-strong: #353d4e;
+  --ink-1: #f3f5f8;
+  --ink-2: #b2bac9;
+  --ink-3: #7a8496;
+  --signal-pass: #34d399;
+  --signal-fail: #f43f5e;
+  --signal-warn: #f59e0b;
+  --signal-info: #94a3b8;
+  --signal-ai: #a78bfa;
+  --ease-out-expo: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+html {
+  background-color: var(--bg-canvas);
+  color: var(--ink-1);
+  color-scheme: dark;
+}
+
 body {
-  background-color: #0b1120;
-  color: #f8fafc;
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(
+    rgba(243, 245, 248, 0.045) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+  color: var(--ink-1);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible keyboard focus ring */
+:focus-visible {
+  outline: 2px solid var(--ink-1);
+  outline-offset: 2px;
+}
+
+/* Precision compositor-only reveal animation (sub-240ms, no scale(0)) */
+@keyframes panelReveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-panel-reveal {
+  animation: panelReveal 200ms var(--ease-out-expo) both;
+}
+
+@keyframes subtlePulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.skeleton-bar {
+  background-color: var(--surface-2);
+  animation: subtlePulse 1.4s var(--ease-out-expo) infinite;
+}
+
+/* Tactile press feedback + pointer-gated hover lifts */
+.btn-tactile {
+  transition:
+    transform 120ms var(--ease-out-expo),
+    background-color 160ms var(--ease-out-expo),
+    border-color 160ms var(--ease-out-expo),
+    color 160ms var(--ease-out-expo),
+    opacity 160ms var(--ease-out-expo);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.card-interactive {
+  transition:
+    transform 180ms var(--ease-out-expo),
+    border-color 180ms var(--ease-out-expo),
+    background-color 180ms var(--ease-out-expo);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-interactive:hover {
+    transform: translateY(-1px);
+    border-color: var(--line-strong);
+  }
+}
+
+/* Graceful reduced motion: replace spatial movement with crisp opacity fade */
+@media (prefers-reduced-motion: reduce) {
+  .animate-panel-reveal {
+    animation: none;
+    transition: opacity 120ms ease-out;
+  }
+  .btn-tactile:active:not(:disabled),
+  .card-interactive:hover {
+    transform: none;
+  }
+  .skeleton-bar {
+    animation: none;
+    opacity: 0.65;
+  }
 }
