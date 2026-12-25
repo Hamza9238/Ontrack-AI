@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import type { OnTrackLspClient } from "./extension";
 
 interface WebviewCommandMessage {
-  type: "detect" | "runAudit" | "planRemediation";
+  type: "detect" | "runAudit" | "planRemediation" | "exportPrompt";
   selectionMode?: "auto" | "manual";
   selectedLayers?: string[];
   layerParameters?: Record<string, Record<string, unknown>>;
@@ -36,6 +36,8 @@ export class OnTrackSidebarProvider implements vscode.WebviewViewProvider {
           });
         } else if (msg.type === "planRemediation") {
           await this.triggerPlanRemediation();
+        } else if (msg.type === "exportPrompt") {
+          await this.triggerExportPrompt();
         }
       } catch (err) {
         this.view?.webview.postMessage({ type: "error", message: String(err) });
@@ -68,6 +70,13 @@ export class OnTrackSidebarProvider implements vscode.WebviewViewProvider {
       { target: this.workspaceRoot },
     ]);
     this.view?.webview.postMessage({ type: "remediationPlan", payload: plan });
+  }
+
+  public async triggerExportPrompt(): Promise<void> {
+    const result = await this.lsp.executeCommand("ontrack.exportFixPrompt", [
+      { target: this.workspaceRoot, saveToWorkspace: true },
+    ]);
+    this.view?.webview.postMessage({ type: "promptExported", payload: result });
   }
 
   private getHtml(): string {
@@ -202,6 +211,7 @@ export class OnTrackSidebarProvider implements vscode.WebviewViewProvider {
     <button id="btn-run" type="button" style="flex:1;">Run Audit</button>
     <button id="btn-detect" type="button" class="secondary">Re-Detect</button>
     <button id="btn-rem" type="button" class="secondary">Diffs</button>
+    <button id="btn-prompt" type="button" class="secondary">Prompt .txt</button>
   </div>
 
   <div id="verdict-banner" style="margin-bottom:8px;"></div>
@@ -322,6 +332,7 @@ export class OnTrackSidebarProvider implements vscode.WebviewViewProvider {
     document.getElementById("mode-manual").addEventListener("click", () => { mode = "manual"; renderLayers(); });
     document.getElementById("btn-detect").addEventListener("click", () => vscode.postMessage({ type: "detect" }));
     document.getElementById("btn-rem").addEventListener("click", () => vscode.postMessage({ type: "planRemediation" }));
+    document.getElementById("btn-prompt").addEventListener("click", () => vscode.postMessage({ type: "exportPrompt" }));
     document.getElementById("btn-run").addEventListener("click", () => {
       vscode.postMessage({
         type: "runAudit",
@@ -353,6 +364,13 @@ export class OnTrackSidebarProvider implements vscode.WebviewViewProvider {
         document.getElementById("rem-container").innerHTML =
           '<h3 style="margin-top:10px;">Remediation Preview (' + patches.length + ')</h3>' +
           patches.map((p) => '<div class="layer-card reveal"><strong class="mono">' + esc(p.rule_id) + '</strong>: ' + esc(p.summary) + '<pre>' + fmtDiff((p.edits && p.edits[0] && p.edits[0].unified_diff) || "") + '</pre></div>').join("");
+      } else if (msg.type === "promptExported" && msg.payload) {
+        const saved = msg.payload.saved_path ? 'Saved to: ' + msg.payload.saved_path : 'Generated in memory';
+        const txt = String(msg.payload.prompt_text || '');
+        document.getElementById("rem-container").innerHTML =
+          '<h3 style="margin-top:10px;">AI Fix Prompt (.txt)</h3>' +
+          '<div class="layer-card reveal"><div class="param-desc" style="margin-bottom:4px;">' + esc(saved) + '</div>' +
+          '<pre style="max-height:260px;white-space:pre-wrap;word-break:break-word;">' + esc(txt) + '</pre></div>';
       } else if (msg.type === "error") {
         document.getElementById("verdict-banner").textContent = "Error: " + msg.message;
       }

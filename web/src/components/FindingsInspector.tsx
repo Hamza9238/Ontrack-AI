@@ -21,6 +21,8 @@ interface FindingsInspectorProps {
   evidence: EvidenceRecord[];
   aiInterpretations: AIInterpretation[];
   selectedLayer: string | null;
+  fixPrompt?: string;
+  scanId?: string;
 }
 
 export function FindingsInspector({
@@ -28,13 +30,16 @@ export function FindingsInspector({
   evidence,
   aiInterpretations,
   selectedLayer,
+  fixPrompt,
+  scanId,
 }: FindingsInspectorProps) {
-  const [activeTab, setActiveTab] = useState<"findings" | "evidence" | "ai">(
-    "findings",
-  );
+  const [activeTab, setActiveTab] = useState<
+    "findings" | "evidence" | "ai" | "prompt"
+  >("findings");
   const [severityFilter, setSeverityFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [promptCopied, setPromptCopied] = useState(false);
 
   const normalizedQuery = query.trim().toLowerCase();
   const filteredFindings = findings.filter((f) => {
@@ -59,6 +64,26 @@ export function FindingsInspector({
     navigator.clipboard?.writeText(digest).catch(() => {});
     setCopiedId(id);
     window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
+  }
+
+  function copyFixPrompt() {
+    if (!fixPrompt) return;
+    navigator.clipboard?.writeText(fixPrompt).catch(() => {});
+    setPromptCopied(true);
+    window.setTimeout(() => setPromptCopied(false), 1600);
+  }
+
+  function downloadFixPrompt() {
+    if (!fixPrompt) return;
+    const blob = new Blob([fixPrompt], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ontrack-fix-prompt-${scanId || "report"}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   }
 
   return (
@@ -110,6 +135,19 @@ export function FindingsInspector({
             }`}
           >
             AI Interpretations ({aiInterpretations.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "prompt"}
+            onClick={() => setActiveTab("prompt")}
+            className={`btn-tactile rounded-md px-3 py-1.5 text-xs font-semibold ${
+              activeTab === "prompt"
+                ? "bg-ink-1 text-canvas"
+                : "text-ink-2 hover:text-ink-1"
+            }`}
+          >
+            AI Fix Prompt (.txt)
           </button>
         </div>
 
@@ -276,6 +314,38 @@ export function FindingsInspector({
               </article>
             ))
           )}
+        </div>
+      )}
+
+      {activeTab === "prompt" && (
+        <div key="tab-prompt" className="animate-panel-reveal space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-surface-well px-3.5 py-2.5">
+            <p className="text-xs text-ink-2">
+              Plain-text 14-layer diagnosis &amp; copy-ready AI agent fix prompt
+              (<code className="font-mono text-ink-1">ontrack-fix-prompt-{scanId || "report"}.txt</code>).
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!fixPrompt}
+                onClick={copyFixPrompt}
+                className="btn-tactile rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-1 hover:border-ink-2 disabled:opacity-50"
+              >
+                {promptCopied ? "Copied!" : "Copy AI Prompt"}
+              </button>
+              <button
+                type="button"
+                disabled={!fixPrompt}
+                onClick={downloadFixPrompt}
+                className="btn-tactile rounded-md bg-signal-pass px-3 py-1.5 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-50"
+              >
+                Download .txt
+              </button>
+            </div>
+          </div>
+          <pre className="max-h-[34rem] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line-subtle bg-canvas p-4 font-mono text-[11px] leading-relaxed text-ink-2">
+            {fixPrompt || "Fix prompt is not available for this scan yet."}
+          </pre>
         </div>
       )}
     </section>

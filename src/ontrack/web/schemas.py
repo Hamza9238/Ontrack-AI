@@ -178,6 +178,7 @@ class ScanDetailResponse(ScanSummaryResponse):
     ai_interpretation_count: int = 0
     has_markdown_artifact: bool = False
     has_json_artifact: bool = False
+    has_txt_artifact: bool = False
 
 
 class ScanDiffResponse(BaseModel):

@@ -30,11 +30,13 @@ from sqlalchemy.orm import Session
 
 from ontrack import __version__
 from ontrack.domain.layers import AGENT_REGISTRY, LAYER_CATALOG
+from ontrack.domain.models import UnifiedAssessmentReport
 from ontrack.domain.parameters import export_parameter_catalog
 from ontrack.integrations.github import parse_github_webhook, verify_github_signature
 from ontrack.integrations.scheduler import CronExpression
 from ontrack.orchestrator.engine import AuditOrchestrator
 from ontrack.remediation.engine import RemediationEngine
+from ontrack.reporting.exporters import format_agent_fix_brief
 from ontrack.web.auth import (
     create_token,
     decode_and_verify_token,
@@ -727,6 +729,7 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
             ai_interpretation_count=ai_cnt,
             has_markdown_artifact=bool(scan.artifact_md_path and Path(scan.artifact_md_path).is_file()),
             has_json_artifact=bool(scan.artifact_json_path and Path(scan.artifact_json_path).is_file()),
+            has_txt_artifact=bool(scan.full_report_json is not None),
         )
 
     @app.get("/api/v1/scans/{scan_id}/evidence", response_model=list[EvidenceRecordResponse])
@@ -795,6 +798,37 @@ def create_app(settings: WebSettings | None = None) -> FastAPI:
         if not scan.artifact_md_path or not Path(scan.artifact_md_path).is_file():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Markdown artifact not found.")
         return Path(scan.artifact_md_path).read_text(encoding="utf-8")
+
+    @app.get("/api/v1/scans/{scan_id}/artifacts/prompt", response_class=PlainTextResponse)
+    def get_scan_fix_prompt(
+        scan_id: str,
+        download: bool = Query(default=False),
+        user: UserModel = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> PlainTextResponse:
+        scan = _get_authorized_scan(db, scan_id, user)
+        summary_data = dict(scan.summary_json or {})
+        txt_path_str = summary_data.get("artifact_txt_path")
+        txt_content: str | None = None
+        if txt_path_str:
+            cand = Path(str(txt_path_str))
+            if cand.is_file():
+                txt_content = cand.read_text(encoding="utf-8")
+        if txt_content is None:
+            if scan.full_report_json is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Fix prompt not yet available for this scan.",
+                )
+            rep = UnifiedAssessmentReport.model_validate(scan.full_report_json)
+            txt_content = format_agent_fix_brief(rep)
+
+        headers: dict[str, str] = {}
+        if download:
+            headers["Content-Disposition"] = (
+                f'attachment; filename="ontrack-fix-prompt-{scan.id}.txt"'
+            )
+        return PlainTextResponse(content=txt_content, headers=headers)
 
     @app.get("/api/v1/scans/{scan_id}/artifacts/json")
     def get_scan_json(

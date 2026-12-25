@@ -302,6 +302,7 @@
           <button type="button" role="tab" data-tab="evidence">Deterministic Evidence (SHA-256)</button>
           <button type="button" role="tab" data-tab="ai">AI Interpretations</button>
           <button type="button" role="tab" data-tab="remediate">Remediation Diffs</button>
+          <button type="button" role="tab" data-tab="prompt">AI Fix Prompt (.txt)</button>
         </div>
 
         <div id="tab-layers" class="layer-grid reveal"></div>
@@ -309,6 +310,7 @@
         <div id="tab-evidence" class="hidden reveal"></div>
         <div id="tab-ai" class="hidden reveal"></div>
         <div id="tab-remediate" class="hidden reveal"></div>
+        <div id="tab-prompt" class="hidden reveal"></div>
       </section>
     </section>
   </main>
@@ -327,6 +329,7 @@
       lastDetail: null,
       lastEvidence: [],
       lastAi: [],
+      lastPrompt: "",
       approvedRemRules: new Set(),
     };
 
@@ -339,6 +342,17 @@
         throw new Error(err.detail || res.statusText);
       }
       return res.status === 204 ? null : res.json();
+    }
+
+    async function apiText(path) {
+      const headers = {};
+      if (state.token) headers["Authorization"] = "Bearer " + state.token;
+      const res = await fetch(path, { headers });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || res.statusText);
+      }
+      return res.text();
     }
 
     function esc(v) {
@@ -582,14 +596,16 @@
       state.activeProjectId = projectId;
       state.activeScanId = scanId;
       state.selectedFilterLayer = null;
-      const [detail, evidence, aiRows] = await Promise.all([
+      const [detail, evidence, aiRows, promptText] = await Promise.all([
         api(`/api/v1/scans/${scanId}`),
         api(`/api/v1/scans/${scanId}/evidence`),
         api(`/api/v1/scans/${scanId}/ai-interpretations`),
+        apiText(`/api/v1/scans/${scanId}/artifacts/prompt`).catch(() => ""),
       ]);
       state.lastDetail = detail;
       state.lastEvidence = evidence;
       state.lastAi = aiRows;
+      state.lastPrompt = promptText;
 
       document.getElementById("report-section").classList.remove("hidden");
       document.getElementById("report-title").textContent = `${detail.id} (${detail.mode}) — ${detail.findings_total} finding(s)`;
@@ -598,6 +614,39 @@
       v.textContent = detail.verdict || detail.status;
       v.className = "badge badge-" + (detail.verdict || "NOT_TESTED");
       renderReportViews();
+
+      const promptBox = document.getElementById("tab-prompt");
+      promptBox.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem;">
+          <div class="subtle">Plain-text 14-layer diagnosis &amp; copy-ready AI agent fix prompt (<code>ontrack-fix-prompt-${esc(scanId)}.txt</code>).</div>
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+            <button id="copy-prompt-btn" type="button" class="secondary">Copy Prompt for AI Agent</button>
+            <button id="download-prompt-btn" type="button" class="accent-pass">Download .txt File</button>
+          </div>
+        </div>
+        <pre id="prompt-pre" style="max-height:540px;white-space:pre-wrap;word-break:break-word;">${esc(promptText || "Fix prompt is not available for this scan.")}</pre>`;
+
+      document.getElementById("copy-prompt-btn").addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        try {
+          await navigator.clipboard.writeText(state.lastPrompt || "");
+          btn.textContent = "Copied!";
+        } catch {
+          btn.textContent = "Copy failed";
+        }
+        setTimeout(() => { btn.textContent = "Copy Prompt for AI Agent"; }, 1600);
+      });
+      document.getElementById("download-prompt-btn").addEventListener("click", () => {
+        const blob = new Blob([state.lastPrompt || ""], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `ontrack-fix-prompt-${scanId}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      });
 
       document.getElementById("tab-remediate").innerHTML = `
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.75rem;">
@@ -682,7 +731,7 @@
       btn.addEventListener("click", () => {
         document.querySelectorAll("[data-tab]").forEach((b) => { b.className = ""; });
         btn.className = btn.dataset.tab === "evidence" ? "active-pass" : (btn.dataset.tab === "ai" ? "active-ai" : "active");
-        ["layers", "findings", "evidence", "ai", "remediate"].forEach((t) => {
+        ["layers", "findings", "evidence", "ai", "remediate", "prompt"].forEach((t) => {
           document.getElementById("tab-" + t).classList.toggle("hidden", t !== btn.dataset.tab);
         });
       });

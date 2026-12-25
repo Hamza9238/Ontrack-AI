@@ -53,6 +53,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function requestText(path: string, init: RequestInit = {}): Promise<string> {
+  const token = getStoredToken();
+  const headers = new Headers(init.headers);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (!res.ok) {
+    let message = res.statusText;
+    try {
+      const body = (await res.json()) as { detail?: string };
+      if (body.detail) message = body.detail;
+    } catch {
+      // keep statusText fallback
+    }
+    throw new Error(message);
+  }
+  return res.text();
+}
+
 export const ontrackApi = {
   register(payload: { email: string; password: string; full_name: string }) {
     return request<TokenBundle>("/api/v1/auth/register", {
@@ -145,6 +165,9 @@ export const ontrackApi = {
     return request<AIInterpretation[]>(
       `/api/v1/scans/${scanId}/ai-interpretations`,
     );
+  },
+  getScanFixPrompt(scanId: string) {
+    return requestText(`/api/v1/scans/${scanId}/artifacts/prompt`);
   },
   planRemediation(projectId: string, allPhases = false) {
     return request<RemediationSession>(

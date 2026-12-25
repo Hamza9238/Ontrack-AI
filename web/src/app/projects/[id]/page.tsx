@@ -52,19 +52,22 @@ export default function ProjectDetailPage() {
   const [activeScan, setActiveScan] = useState<ScanDetail | null>(null);
   const [evidence, setEvidence] = useState<EvidenceRecord[]>([]);
   const [aiRows, setAiRows] = useState<AIInterpretation[]>([]);
+  const [fixPrompt, setFixPrompt] = useState<string>("");
   const [selectedLayer, setSelectedLayer] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadScan = useCallback(async (scanId: string) => {
-    const [detail, ev, ai] = await Promise.all([
+    const [detail, ev, ai, promptText] = await Promise.all([
       ontrackApi.getScanDetail(scanId),
       ontrackApi.getScanEvidence(scanId),
       ontrackApi.getScanAiInterpretations(scanId),
+      ontrackApi.getScanFixPrompt(scanId).catch(() => ""),
     ]);
     setActiveScan(detail);
     setEvidence(ev);
     setAiRows(ai);
+    setFixPrompt(promptText);
     setSelectedLayer(null);
   }, []);
 
@@ -272,6 +275,8 @@ export default function ProjectDetailPage() {
             evidence={evidence}
             aiInterpretations={aiRows}
             selectedLayer={selectedLayer}
+            fixPrompt={fixPrompt}
+            scanId={activeScan.id}
           />
         </>
       )}

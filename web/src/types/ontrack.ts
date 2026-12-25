@@ -127,6 +127,7 @@ export interface ScanDetail extends ScanSummary {
   ai_interpretation_count: number;
   has_markdown_artifact: boolean;
   has_json_artifact: boolean;
+  has_txt_artifact?: boolean;
 }
 
 export interface GeneratedPatch {

@@ -11,7 +11,11 @@ from sqlalchemy.orm import Session
 from ontrack.agents.models import MultiAgentRunReport
 from ontrack.domain.models import Severity, UnifiedAssessmentReport
 from ontrack.remediation.models import RemediationSessionReport
-from ontrack.reporting.exporters import export_report_json, export_report_markdown
+from ontrack.reporting.exporters import (
+    export_report_agent_brief,
+    export_report_json,
+    export_report_markdown,
+)
 from ontrack.web.database import (
     AIInterpretationModel,
     EvidenceRecordModel,
@@ -105,13 +109,17 @@ def persist_assessment_report(
             )
         )
 
-    # 4. Write local JSON & Markdown report artifacts
+    # 4. Write local JSON, Markdown & plain-text AI fix prompt (.txt) artifacts
     scan_art_dir = artifact_dir / scan.id
     scan_art_dir.mkdir(parents=True, exist_ok=True)
     json_path = scan_art_dir / "report.json"
     md_path = scan_art_dir / "report.md"
+    txt_path = scan_art_dir / "fix-prompt.txt"
     export_report_json(report, json_path)
     export_report_markdown(report, md_path)
+    raw_root = report.project.resolved_root or report.project.source_location
+    src_root = Path(raw_root) if raw_root and Path(raw_root).is_dir() else None
+    export_report_agent_brief(report, txt_path, project_root=src_root)
 
     # 5. Update top-level scan record
     rd = report.release_decision
@@ -128,6 +136,7 @@ def persist_assessment_report(
     scan.full_report_json = report.model_dump(mode="json")
     scan.summary_json = {
         "report_id": report.report_id,
+        "artifact_txt_path": str(txt_path),
         "blocking_reasons": list(rd.blocking_reasons),
         "verification_gaps": list(rd.verification_gaps),
         "passed_layers": [l.value for l in rd.passed_layers],
