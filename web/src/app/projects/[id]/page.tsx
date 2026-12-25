@@ -12,9 +12,36 @@ import type {
   AIInterpretation,
   EvidenceRecord,
   Project,
+  ReadinessVerdict,
   ScanDetail,
   ScanSummary,
 } from "@/types/ontrack";
+
+const VERDICT_THEME: Record<
+  ReadinessVerdict,
+  { border: string; badge: string; bar: string }
+> = {
+  READY: {
+    border: "border-signal-pass/40",
+    badge: "border-signal-pass/50 bg-signal-pass/15 text-signal-pass",
+    bar: "bg-signal-pass",
+  },
+  CONDITIONAL: {
+    border: "border-signal-warn/40",
+    badge: "border-signal-warn/50 bg-signal-warn/15 text-signal-warn",
+    bar: "bg-signal-warn",
+  },
+  NEEDS_VERIFICATION: {
+    border: "border-line-strong",
+    badge: "border-line-strong bg-surface-2 text-ink-2",
+    bar: "bg-signal-info",
+  },
+  BLOCKED: {
+    border: "border-signal-fail/40",
+    badge: "border-signal-fail/50 bg-signal-fail/15 text-signal-fail",
+    bar: "bg-signal-fail",
+  },
+};
 
 export default function ProjectDetailPage() {
   const params = useParams<{ id: string }>();
@@ -88,18 +115,25 @@ export default function ProjectDetailPage() {
     }
   }
 
+  const verdictStyle = activeScan?.verdict
+    ? VERDICT_THEME[activeScan.verdict]
+    : VERDICT_THEME.NEEDS_VERIFICATION;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="animate-panel-reveal space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line-subtle pb-5">
         <div>
-          <Link href="/" className="text-xs text-sky-400 hover:underline">
-            &larr; All Projects
+          <Link
+            href="/"
+            className="font-mono text-xs text-ink-3 transition-colors hover:text-ink-1"
+          >
+            &larr; Portfolio
           </Link>
-          <h1 className="mt-1 text-2xl font-bold text-slate-100">
+          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-ink-1">
             {project?.name ?? "Loading project..."}
           </h1>
           {project && (
-            <p className="font-mono text-xs text-slate-400">
+            <p className="mt-1 font-mono text-xs text-ink-3">
               {project.source_uri}
             </p>
           )}
@@ -109,23 +143,26 @@ export default function ProjectDetailPage() {
             type="button"
             disabled={busy}
             onClick={() => trigger("standard", false)}
-            className="rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+            className="btn-tactile rounded-lg bg-ink-1 px-4 py-2 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-50"
           >
-            {busy ? "Running..." : "Run 14-Layer Scan"}
+            {busy ? "Scanning..." : "Quick 14-Layer Scan"}
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => trigger("multi_agent", false)}
-            className="rounded-lg bg-purple-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-purple-400 disabled:opacity-50"
+            className="btn-tactile rounded-lg border border-signal-ai/45 bg-signal-ai/15 px-4 py-2 text-xs font-semibold text-signal-ai hover:bg-signal-ai/25 disabled:opacity-50"
           >
-            Run 13-Agent LangGraph Audit
+            13-Agent LangGraph Audit
           </button>
         </div>
       </div>
 
       {error && (
-        <p role="alert" className="rounded-lg bg-rose-950/60 p-3 text-sm text-rose-300">
+        <p
+          role="alert"
+          className="rounded-lg border border-signal-fail/40 bg-signal-fail/10 px-4 py-3 text-sm text-signal-fail"
+        >
           {error}
         </p>
       )}
@@ -143,24 +180,30 @@ export default function ProjectDetailPage() {
       />
 
       {scans.length > 0 && (
-        <section className="rounded-xl border border-slate-700 bg-slate-900/70 p-4">
-          <h2 className="mb-2 text-sm font-semibold text-slate-200">
-            Scan History ({scans.length})
-          </h2>
+        <section
+          aria-label="Scan history"
+          className="rounded-xl border border-line-subtle bg-surface-1 p-4"
+        >
+          <div className="mb-2.5 flex items-center justify-between">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-3">
+              Scan History ({scans.length})
+            </h2>
+          </div>
           <div className="flex flex-wrap gap-2">
             {scans.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => void loadScan(s.id)}
-                className={`rounded-lg border px-3 py-1.5 text-xs ${
+                className={`btn-tactile rounded-lg border px-3 py-1.5 font-mono text-xs tabular-nums ${
                   activeScan?.id === s.id
-                    ? "border-sky-400 bg-slate-800 text-slate-100"
-                    : "border-slate-700 bg-slate-950/60 text-slate-400 hover:border-slate-500"
+                    ? "border-ink-1 bg-surface-2 text-ink-1"
+                    : "border-line-subtle bg-surface-well text-ink-3 hover:border-line-strong hover:text-ink-1"
                 }`}
               >
-                {s.id} · {s.mode} · <strong>{s.verdict ?? s.status}</strong> (
-                {s.findings_total})
+                {s.id} · {s.mode} ·{" "}
+                <strong className="text-ink-1">{s.verdict ?? s.status}</strong>{" "}
+                ({s.findings_total})
               </button>
             ))}
           </div>
@@ -169,29 +212,47 @@ export default function ProjectDetailPage() {
 
       {activeScan && (
         <>
-          <section className="rounded-xl border border-slate-700 bg-slate-900 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-xs uppercase tracking-wider text-slate-400">
-                  Production Readiness Decision (Non-Numeric Release Gate)
+          <section
+            aria-label="Release decision"
+            className={`relative overflow-hidden rounded-xl border bg-surface-1 p-5 pl-6 ${verdictStyle.border}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`absolute inset-y-0 left-0 w-1.5 ${verdictStyle.bar}`}
+            />
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="max-w-3xl">
+                <div className="font-mono text-[11px] uppercase tracking-wider text-ink-3">
+                  Production Readiness Decision · Non-Numeric Release Gate
                 </div>
-                <p className="mt-1 text-sm text-slate-200">
+                <p className="mt-1.5 text-sm leading-relaxed text-ink-1">
                   {activeScan.verdict_rationale}
                 </p>
               </div>
-              <span className="rounded-full bg-slate-800 px-4 py-1.5 text-sm font-bold text-sky-300">
+              <span
+                className={`shrink-0 rounded-full border px-3.5 py-1 font-mono text-xs font-bold ${verdictStyle.badge}`}
+              >
                 {activeScan.verdict ?? activeScan.status}
               </span>
             </div>
-            <div className="mt-4 flex flex-wrap gap-4 text-xs text-slate-400">
-              <span>Critical: {activeScan.critical_count}</span>
-              <span>High: {activeScan.high_count}</span>
+
+            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-line-subtle pt-3 font-mono text-xs tabular-nums text-ink-2">
+              <span className="text-signal-fail">
+                Critical: {activeScan.critical_count}
+              </span>
+              <span className="text-signal-warn">
+                High: {activeScan.high_count}
+              </span>
               <span>Medium: {activeScan.medium_count}</span>
-              <span>Low: {activeScan.low_count}</span>
-              <span>Evidence Records: {activeScan.evidence_count}</span>
-              <span>AI Interpretations: {activeScan.ai_interpretation_count}</span>
+              <span className="text-ink-3">Low: {activeScan.low_count}</span>
+              <span className="text-signal-pass">
+                Evidence: {activeScan.evidence_count}
+              </span>
+              <span className="text-signal-ai">
+                AI Notes: {activeScan.ai_interpretation_count}
+              </span>
               {activeScan.grounding_rate_pct !== null && (
-                <span className="text-emerald-300">
+                <span className="text-signal-pass">
                   Hallucination Eval:{" "}
                   {activeScan.hallucination_passed ? "GROUNDED" : "FLAGGED"} (
                   {activeScan.grounding_rate_pct.toFixed(1)}%)
