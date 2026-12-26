@@ -94,7 +94,15 @@ python -m ontrack.cli remediate apply <writable_project_path> --approve SEC-004 
 
 # Phase 11: Web Dashboard & FastAPI Platform Backend
 python -m ontrack.cli web init-db
+python -m ontrack.cli web reset-db --yes   # Wipe all local accounts, projects, scans & artifacts
 python -m ontrack.cli web serve --host 127.0.0.1 --port 8000
+# Optional environment variables for Google Sign-In, GitHub OAuth & SMTP Password Reset:
+#   ONTRACK_GOOGLE_CLIENT_ID / ONTRACK_GOOGLE_CLIENT_SECRET
+#   ONTRACK_GITHUB_CLIENT_ID / ONTRACK_GITHUB_CLIENT_SECRET
+#   ONTRACK_SMTP_HOST / ONTRACK_SMTP_PORT / ONTRACK_SMTP_USERNAME / ONTRACK_SMTP_PASSWORD
+# Built-in console features: single-view Sign In (corner Create Account link), Forgot/Reset Password,
+# Light/Dark theme toggle, direct GitHub account connect & repo picker, and Plugins & Extensions Hub
+# (/api/v1/extensions/catalog + downloadable plugin/extension zips & mcp_config.json).
 # Optional full PostgreSQL (pgvector) + Redis + Celery + Next.js stack:
 # docker compose -f docker-compose.platform.yml up --build
 
