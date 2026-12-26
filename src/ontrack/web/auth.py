@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 import hashlib
 import hmac
+import logging
 import secrets
+import smtplib
 from typing import Any
 import uuid
 
@@ -18,6 +21,85 @@ from ontrack.web.database import RevokedTokenModel, UserModel
 
 PBKDF2_ITERATIONS = 200_000
 VALID_ROLES = frozenset({"admin", "member", "viewer"})
+logger = logging.getLogger(__name__)
+
+
+def hash_opaque_token(raw_token: str) -> str:
+    """Return SHA-256 hex digest of an opaque token (never store raw reset tokens)."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def create_purpose_token(
+    *,
+    subject: str,
+    purpose: str,
+    settings: WebSettings,
+    ttl_minutes: int = 10,
+    extra: dict[str, Any] | None = None,
+) -> str:
+    """Mint a short-lived signed JWT for OAuth state or single-use exchange handoffs."""
+    now = datetime.now(timezone.utc)
+    exp = now + timedelta(minutes=ttl_minutes)
+    payload: dict[str, Any] = {
+        "sub": subject,
+        "purpose": purpose,
+        "jti": uuid.uuid4().hex,
+        "iat": int(now.timestamp()),
+        "exp": int(exp.timestamp()),
+    }
+    if extra:
+        payload.update(extra)
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def verify_purpose_token(
+    token: str,
+    *,
+    expected_purpose: str,
+    settings: WebSettings,
+) -> dict[str, Any]:
+    """Verify signature, expiration, and purpose claim of a short-lived workflow token."""
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret,
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["sub", "exp", "jti", "purpose"]},
+    )
+    if payload.get("purpose") != expected_purpose:
+        raise jwt.InvalidTokenError(f"Expected purpose '{expected_purpose}'.")
+    return payload
+
+
+def send_password_reset_email(
+    cfg: WebSettings,
+    to_email: str,
+    reset_token: str,
+) -> bool:
+    """Dispatch a password reset email over SMTP with STARTTLS when configured."""
+    if not cfg.smtp_enabled:
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = "OnTrack AI — Reset your password"
+    msg["From"] = cfg.smtp_from
+    msg["To"] = to_email
+    msg.set_content(
+        "You requested a password reset for your OnTrack AI account.\n\n"
+        f"Reset token (valid for 30 minutes):\n{reset_token}\n\n"
+        f"Or open {cfg.public_base_url}/?reset_token={reset_token}\n\n"
+        "If you did not request this, you can safely ignore this message.\n"
+    )
+    try:
+        with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=15) as smtp:
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.ehlo()
+            if cfg.smtp_username:
+                smtp.login(cfg.smtp_username, cfg.smtp_password)
+            smtp.send_message(msg)
+        return True
+    except OSError as exc:
+        logger.warning("Failed to dispatch password reset email via SMTP: %s", exc)
+        return False
 
 
 def hash_password(password: str) -> str:

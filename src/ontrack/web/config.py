@@ -54,4 +54,63 @@ class WebSettings(BaseModel):
     github_webhook_secret: str = Field(
         default_factory=lambda: os.environ.get("ONTRACK_GITHUB_WEBHOOK_SECRET", "")
     )
+    public_base_url: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+    )
+    google_client_id: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_GOOGLE_CLIENT_ID", "")
+    )
+    google_client_secret: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_GOOGLE_CLIENT_SECRET", "")
+    )
+    google_redirect_uri: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_GOOGLE_REDIRECT_URI", "")
+    )
+    github_client_id: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_GITHUB_CLIENT_ID", "")
+    )
+    github_client_secret: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_GITHUB_CLIENT_SECRET", "")
+    )
+    github_redirect_uri: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_GITHUB_REDIRECT_URI", "")
+    )
+    smtp_host: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_SMTP_HOST", "")
+    )
+    smtp_port: int = Field(
+        default_factory=lambda: int(os.environ.get("ONTRACK_SMTP_PORT", "587"))
+    )
+    smtp_username: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_SMTP_USERNAME", "")
+    )
+    smtp_password: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_SMTP_PASSWORD", "")
+    )
+    smtp_from: str = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_SMTP_FROM", "no-reply@ontrack.local")
+    )
+    allow_dev_reset_token: bool = Field(
+        default_factory=lambda: os.environ.get("ONTRACK_ENV", "development").lower() != "production"
+    )
     allow_local_paths: bool = True
+
+    @property
+    def google_oauth_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def github_oauth_enabled(self) -> bool:
+        return bool(self.github_client_id and self.github_client_secret)
+
+    @property
+    def smtp_enabled(self) -> bool:
+        return bool(self.smtp_host)
+
+    @property
+    def effective_google_redirect_uri(self) -> str:
+        return self.google_redirect_uri or f"{self.public_base_url}/api/v1/auth/google/callback"
+
+    @property
+    def effective_github_redirect_uri(self) -> str:
+        return self.github_redirect_uri or f"{self.public_base_url}/api/v1/integrations/github/oauth/callback"

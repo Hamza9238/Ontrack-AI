@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
+import shutil
 from typing import Any
 
 from sqlalchemy import (
@@ -65,6 +67,45 @@ class RevokedTokenModel(Base):
     )
     revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+
+
+class PasswordResetTokenModel(Base):
+    """Single-use time-limited password reset token (stored strictly as SHA-256 hash)."""
+
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(48), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class OAuthAccountModel(Base):
+    """Linked external identity or integration account (Google Sign-In / GitHub Repos)."""
+
+    __tablename__ = "oauth_accounts"
+    __table_args__ = (
+        Index("ix_oauth_provider_uid", "provider", "provider_user_id", unique=True),
+        Index("ix_oauth_user_provider", "user_id", "provider"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(48), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider_user_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    provider_username: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    provider_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    avatar_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    access_token: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    scopes: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
 
 
 class ProjectModel(Base):
@@ -345,3 +386,14 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
 def init_db(engine: Engine) -> None:
     """Create all database tables and indexes if they do not already exist."""
     Base.metadata.create_all(bind=engine)
+
+
+def reset_db(engine: Engine, artifact_dir: Path | None = None) -> None:
+    """Drop and recreate all tables and clear persisted artifacts for a clean start."""
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    if artifact_dir is not None:
+        resolved = Path(artifact_dir)
+        if resolved.exists():
+            shutil.rmtree(resolved, ignore_errors=True)
+        resolved.mkdir(parents=True, exist_ok=True)

@@ -1193,6 +1193,46 @@ def web_init_db_cmd(
     )
 
 
+@web_app.command("reset-db")
+def web_reset_db_cmd(
+    db_url: Optional[str] = typer.Option(
+        None, "--db-url", help="Database URL (PostgreSQL or SQLite; defaults to .ontrack-data/ontrack.db)."
+    ),
+    yes: bool = typer.Option(
+        False, "--yes", "-y", help="Confirm wiping all accounts, projects, scans, tokens, and artifacts."
+    ),
+) -> None:
+    """Remove all existing accounts, projects, scans, tokens, and artifacts for a clean start."""
+    from ontrack.web.config import WebSettings
+    from ontrack.web.database import Base, build_engine, reset_db
+
+    cfg = WebSettings(database_url=db_url) if db_url else WebSettings()
+    if not yes:
+        confirmed = typer.confirm(
+            f"This will permanently delete ALL data in {cfg.database_url} and {cfg.artifact_dir}. Continue?",
+            default=False,
+        )
+        if not confirmed:
+            console.print("[yellow]Aborted. No data was deleted.[/yellow]")
+            raise typer.Exit(code=0)
+
+    engine = build_engine(cfg.database_url)
+    try:
+        reset_db(engine, cfg.artifact_dir)
+        tables = sorted(Base.metadata.tables.keys())
+    finally:
+        engine.dispose()
+    console.print(
+        Panel(
+            f"[bold]Database URL:[/bold] {cfg.database_url}\n"
+            f"[bold]Artifacts Cleared:[/bold] {cfg.artifact_dir}\n"
+            f"[bold]Fresh Tables ({len(tables)}):[/bold] {', '.join(tables)}",
+            title="OnTrack AI - Database Reset Complete",
+            border_style="green",
+        )
+    )
+
+
 @web_app.command("serve")
 def web_serve_cmd(
     host: str = typer.Option("127.0.0.1", "--host", help="Bind host address."),

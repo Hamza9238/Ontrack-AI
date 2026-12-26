@@ -57,6 +57,81 @@ class TokenResponse(BaseModel):
     user: UserResponse
 
 
+class AuthProvidersResponse(BaseModel):
+    google_oauth_enabled: bool
+    google_client_id: str = ""
+    github_oauth_enabled: bool
+    smtp_enabled: bool
+    dev_reset_mode: bool
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def _normalize_email(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class ForgotPasswordResponse(BaseModel):
+    status: str
+    message: str
+    delivery: str
+    dev_reset_token: str | None = None
+    expires_in_minutes: int = 30
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class GoogleIdTokenRequest(BaseModel):
+    id_token: str = Field(min_length=16)
+
+
+class OAuthExchangeRequest(BaseModel):
+    code: str = Field(min_length=16)
+
+
+class GitHubConnectRequest(BaseModel):
+    access_token: str = Field(min_length=8, max_length=512)
+
+
+class GitHubStatusResponse(BaseModel):
+    connected: bool
+    username: str = ""
+    email: str = ""
+    avatar_url: str = ""
+    scopes: str = ""
+    oauth_configured: bool = False
+
+
+class GitHubRepoItem(BaseModel):
+    id: int
+    full_name: str
+    name: str
+    owner: str
+    description: str = ""
+    private: bool = False
+    default_branch: str = "main"
+    clone_url: str
+    html_url: str
+    language: str = ""
+    stargazers_count: int = 0
+    updated_at: str = ""
+
+
+class GitHubImportRepoRequest(BaseModel):
+    full_name: str = Field(min_length=3, max_length=200)
+    name: str = Field(default="", max_length=180)
+    clone_url: str = Field(min_length=8, max_length=1024)
+    default_branch: str = Field(default="main", max_length=120)
+    description: str = Field(default="", max_length=1000)
+    run_scan: bool = False
+
+
 class ProjectCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=180)
     source_type: Literal["local", "git", "zip"] = "local"
