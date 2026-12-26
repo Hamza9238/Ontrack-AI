@@ -10,11 +10,13 @@ from pathlib import Path
 from celery import Celery
 
 from ontrack.agents.workflow import MultiAgentWorkflow
+from ontrack.discovery.ingest import git_auth_token
 from ontrack.domain.layers import EngineeringLayer
 from ontrack.domain.parameters import AuditRunConfig, merge_layer_parameters
 from ontrack.integrations.scheduler import CronExpression
 from ontrack.orchestrator.engine import AuditOrchestrator
 from ontrack.web.database import (
+    OAuthAccountModel,
     ProjectModel,
     ScanModel,
     ScanScheduleModel,
@@ -96,15 +98,29 @@ def execute_scan_job(scan_id: str, database_url: str, artifact_dir: str) -> str:
                     selected_layers=sel_layers,
                     layer_parameters=layer_params,
                 )
+                gh_token: str | None = None
+                if project.source_type == "git" and "github.com" in project.source_uri.lower():
+                    from sqlalchemy import select as sa_select
+
+                    gh_acct = db.scalar(
+                        sa_select(OAuthAccountModel).where(
+                            OAuthAccountModel.user_id == project.owner_id,
+                            OAuthAccountModel.provider == "github",
+                        )
+                    )
+                    if gh_acct and gh_acct.access_token:
+                        gh_token = gh_acct.access_token
+
                 art_path = Path(artifact_dir)
-                if scan.mode == "multi_agent":
-                    workflow = MultiAgentWorkflow(**phase_flags)
-                    ma_report = workflow.run(project.source_uri)
-                    persist_multi_agent_report(db, scan, ma_report, art_path)
-                else:
-                    orch = AuditOrchestrator(**phase_flags, run_config=run_cfg)
-                    report = orch.audit_workspace_path(project.source_uri, run_config=run_cfg)
-                    persist_assessment_report(db, scan, report, art_path)
+                with git_auth_token(gh_token):
+                    if scan.mode == "multi_agent":
+                        workflow = MultiAgentWorkflow(**phase_flags)
+                        ma_report = workflow.run(project.source_uri)
+                        persist_multi_agent_report(db, scan, ma_report, art_path)
+                    else:
+                        orch = AuditOrchestrator(**phase_flags, run_config=run_cfg)
+                        report = orch.audit_workspace_path(project.source_uri, run_config=run_cfg)
+                        persist_assessment_report(db, scan, report, art_path)
                 return "completed"
             except Exception as exc:
                 logger.exception("Scan %s failed during execution", scan_id)

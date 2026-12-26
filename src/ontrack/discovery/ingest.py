@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 from contextlib import contextmanager
+import contextvars
 from dataclasses import dataclass
 from pathlib import Path
 import shutil
@@ -12,6 +14,23 @@ from typing import Iterator
 import zipfile
 
 from ontrack.domain.discovery import InputSourceType
+
+_GIT_AUTH_TOKEN: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "_GIT_AUTH_TOKEN", default=None
+)
+
+
+@contextmanager
+def git_auth_token(token: str | None) -> Iterator[None]:
+    """Temporarily bind an HTTPS Git access token for cloning private repositories."""
+    if not token:
+        yield
+        return
+    reset_tok = _GIT_AUTH_TOKEN.set(token)
+    try:
+        yield
+    finally:
+        _GIT_AUTH_TOKEN.reset(reset_tok)
 
 
 @dataclass(frozen=True)
@@ -71,16 +90,25 @@ def open_project_source(target: str | Path) -> Iterator[ProjectWorkspace]:
             if repo_name.endswith(".git"):
                 repo_name = repo_name[:-4]
             clone_dest = tmp_dir / (repo_name or "repository")
+            clone_cmd = ["git"]
+            active_token = _GIT_AUTH_TOKEN.get()
+            if active_token and target_str.lower().startswith("https://"):
+                basic = base64.b64encode(f"x-access-token:{active_token}".encode("utf-8")).decode("ascii")
+                clone_cmd.extend(["-c", f"http.extraHeader=AUTHORIZATION: basic {basic}"])
+            clone_cmd.extend(["clone", "--depth", "1", target_str, str(clone_dest)])
             result = subprocess.run(
-                ["git", "clone", "--depth", "1", target_str, str(clone_dest)],
+                clone_cmd,
                 capture_output=True,
                 text=True,
                 timeout=120,
                 check=False,
             )
             if result.returncode != 0:
+                err_text = result.stderr.strip()
+                if active_token:
+                    err_text = err_text.replace(active_token, "***")
                 raise RuntimeError(
-                    f"Failed to clone repository '{target_str}': {result.stderr.strip()}"
+                    f"Failed to clone repository '{target_str}': {err_text}"
                 )
             yield ProjectWorkspace(
                 project_name=repo_name or "repository",
