@@ -1,6 +1,11 @@
 import type {
   AIInterpretation,
+  AuthProviders,
   EvidenceRecord,
+  ExtensionCatalogItem,
+  ForgotPasswordResult,
+  GitHubRepo,
+  GitHubStatus,
   Project,
   RemediationSession,
   ScanDetail,
@@ -9,7 +14,7 @@ import type {
   User,
 } from "@/types/ontrack";
 
-const API_BASE =
+export const API_BASE =
   process.env.NEXT_PUBLIC_ONTRACK_API_URL || "http://127.0.0.1:8000";
 
 const TOKEN_KEY = "ontrack_access_token";
@@ -91,6 +96,69 @@ export const ontrackApi = {
   },
   me() {
     return request<User>("/api/v1/auth/me");
+  },
+  authProviders() {
+    return request<AuthProviders>("/api/v1/auth/providers");
+  },
+  forgotPassword(email: string) {
+    return request<ForgotPasswordResult>("/api/v1/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+  },
+  resetPassword(token: string, newPassword: string) {
+    return request<{ status: string }>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password: newPassword }),
+    });
+  },
+  exchangeOAuthCode(code: string) {
+    return request<TokenBundle>("/api/v1/auth/oauth/exchange", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    });
+  },
+  githubStatus() {
+    return request<GitHubStatus>("/api/v1/integrations/github/status");
+  },
+  githubStartOAuth() {
+    return request<{ authorize_url: string }>(
+      "/api/v1/integrations/github/oauth/start",
+      { method: "POST" },
+    );
+  },
+  githubConnect(accessToken: string) {
+    return request<GitHubStatus>("/api/v1/integrations/github/connect", {
+      method: "POST",
+      body: JSON.stringify({ access_token: accessToken }),
+    });
+  },
+  githubDisconnect() {
+    return request<void>("/api/v1/integrations/github/disconnect", {
+      method: "DELETE",
+    });
+  },
+  githubRepos(q = "") {
+    const query = q ? `?q=${encodeURIComponent(q)}` : "";
+    return request<GitHubRepo[]>(`/api/v1/integrations/github/repos${query}`);
+  },
+  githubImportRepo(payload: {
+    full_name: string;
+    name?: string;
+    clone_url: string;
+    default_branch?: string;
+    description?: string;
+    run_scan?: boolean;
+  }) {
+    return request<{ project: Project; scan: ScanSummary | null }>(
+      "/api/v1/integrations/github/import",
+      { method: "POST", body: JSON.stringify(payload) },
+    );
+  },
+  extensionsCatalog() {
+    return request<{ repository_url: string; items: ExtensionCatalogItem[] }>(
+      "/api/v1/extensions/catalog",
+    );
   },
   listProjects() {
     return request<Project[]>("/api/v1/projects");

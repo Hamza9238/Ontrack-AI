@@ -2,8 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { getStoredToken, ontrackApi, setStoredToken } from "@/lib/api";
-import type { Project, ReadinessVerdict, User } from "@/types/ontrack";
+import { GitHubRepoPicker } from "@/components/GitHubRepoPicker";
+import {
+  API_BASE,
+  getStoredToken,
+  ontrackApi,
+  setStoredToken,
+} from "@/lib/api";
+import type {
+  AuthProviders,
+  Project,
+  ReadinessVerdict,
+  User,
+} from "@/types/ontrack";
 
 const VERDICT_META: Record<
   ReadinessVerdict | "UNSCANNED",
@@ -36,13 +47,43 @@ const VERDICT_META: Record<
   },
 };
 
+function GoogleIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.5 12.3c0-.8-.1-1.6-.2-2.4H12v4.6h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.9-5H1.1v3.1A12 12 0 0 0 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.1 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.1a12 12 0 0 0 0 10.8l4-3.1z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.1 6.6l4 3.1c1-2.9 3.7-4.9 6.9-4.9z"
+      />
+    </svg>
+  );
+}
+
 export default function DashboardHomePage() {
   const [user, setUser] = useState<User | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [providers, setProviders] = useState<AuthProviders | null>(null);
+  const [authMode, setAuthMode] = useState<"login" | "register" | "forgot">(
+    "login",
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [resetToken, setResetToken] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [resetSent, setResetSent] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [projName, setProjName] = useState("");
   const [projUri, setProjUri] = useState("");
   const [projType, setProjType] = useState<"local" | "git" | "zip">("local");
@@ -50,30 +91,56 @@ export default function DashboardHomePage() {
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  async function hydrate() {
-    if (!getStoredToken()) {
-      setLoading(false);
-      return;
-    }
-    try {
-      const me = await ontrackApi.me();
-      setUser(me);
-      setProjects(await ontrackApi.listProjects());
-    } catch {
-      setStoredToken(null);
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
+  async function refreshProjects() {
+    setProjects(await ontrackApi.listProjects());
   }
 
   useEffect(() => {
+    async function hydrate() {
+      try {
+        setProviders(await ontrackApi.authProviders());
+      } catch {
+        // ignore providers probe errors
+      }
+      const params = new URLSearchParams(window.location.search);
+      const oauthCode = params.get("oauth_code");
+      if (oauthCode) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        try {
+          const bundle = await ontrackApi.exchangeOAuthCode(oauthCode);
+          setStoredToken(bundle.access_token);
+          setUser(bundle.user);
+          await refreshProjects();
+          setLoading(false);
+          return;
+        } catch (err) {
+          setError(
+            err instanceof Error ? err.message : "Google Sign-In failed.",
+          );
+        }
+      }
+      if (!getStoredToken()) {
+        setLoading(false);
+        return;
+      }
+      try {
+        const me = await ontrackApi.me();
+        setUser(me);
+        await refreshProjects();
+      } catch {
+        setStoredToken(null);
+        setUser(null);
+      } finally {
+        setLoading(false);
+      }
+    }
     void hydrate();
   }, []);
 
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     setSubmitting(true);
     try {
       const bundle =
@@ -86,9 +153,55 @@ export default function DashboardHomePage() {
             });
       setStoredToken(bundle.access_token);
       setUser(bundle.user);
-      setProjects(await ontrackApi.listProjects());
+      await refreshProjects();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleGoogleAuth() {
+    setError(null);
+    if (providers?.google_oauth_enabled) {
+      window.location.href = `${API_BASE}/api/v1/auth/google/start`;
+      return;
+    }
+    setNotice(
+      "Google OAuth is not configured on the API server yet. Set ONTRACK_GOOGLE_CLIENT_ID and ONTRACK_GOOGLE_CLIENT_SECRET and restart the API.",
+    );
+  }
+
+  async function handleForgotSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    setSubmitting(true);
+    try {
+      const res = await ontrackApi.forgotPassword(email);
+      setResetSent(true);
+      setNotice(res.message);
+      if (res.dev_reset_token) setResetToken(res.dev_reset_token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Request failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResetSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await ontrackApi.resetPassword(resetToken, newPassword);
+      setAuthMode("login");
+      setResetSent(false);
+      setResetToken("");
+      setNewPassword("");
+      setNotice("Password updated. You can now sign in with your new password.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Password reset failed.");
     } finally {
       setSubmitting(false);
     }
@@ -106,7 +219,7 @@ export default function DashboardHomePage() {
       });
       setProjName("");
       setProjUri("");
-      setProjects(await ontrackApi.listProjects());
+      await refreshProjects();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add project.");
     } finally {
@@ -186,134 +299,371 @@ export default function DashboardHomePage() {
               ))}
             </div>
           </div>
+
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href="/extensions"
+              className="btn-tactile rounded-lg border border-line-subtle bg-surface-1 px-4 py-2 text-xs font-semibold text-ink-1 hover:border-line-strong"
+            >
+              Browse IDE Plugins &amp; MCP Extensions &rarr;
+            </Link>
+          </div>
         </section>
 
         <section className="rounded-xl border border-line-subtle bg-surface-1 p-6 lg:col-span-5">
-          <div
-            role="tablist"
-            aria-label="Authentication mode"
-            className="mb-5 grid grid-cols-2 rounded-lg border border-line-subtle bg-surface-well p-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === "login"}
-              onClick={() => {
-                setAuthMode("login");
-                setError(null);
-              }}
-              className={`btn-tactile rounded-md py-2 text-xs font-semibold ${
-                authMode === "login"
-                  ? "bg-ink-1 text-canvas"
-                  : "text-ink-2 hover:text-ink-1"
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === "register"}
-              onClick={() => {
-                setAuthMode("register");
-                setError(null);
-              }}
-              className={`btn-tactile rounded-md py-2 text-xs font-semibold ${
-                authMode === "register"
-                  ? "bg-ink-1 text-canvas"
-                  : "text-ink-2 hover:text-ink-1"
-              }`}
-            >
-              Create Account
-            </button>
-          </div>
-
-          <form onSubmit={handleAuthSubmit} className="space-y-4">
-            {authMode === "register" && (
-              <div>
-                <label
-                  htmlFor="full-name"
-                  className="mb-1.5 block text-xs font-medium text-ink-2"
-                >
-                  Full name
-                </label>
-                <input
-                  id="full-name"
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Alex Rivera"
-                  className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2.5 text-sm text-ink-1 placeholder:text-ink-3 focus:border-line-strong"
-                />
+          {authMode === "login" && (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-xl font-bold text-ink-1">
+                    Sign In
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-3">
+                    Access your projects &amp; audits.
+                  </p>
+                </div>
+                <div className="text-right text-[11px] leading-snug text-ink-3">
+                  New here?
+                  <br />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("register");
+                      setError(null);
+                      setNotice(null);
+                    }}
+                    className="font-semibold text-signal-pass hover:underline"
+                  >
+                    Create an account
+                  </button>
+                </div>
               </div>
-            )}
-            <div>
-              <label
-                htmlFor="email"
-                className="mb-1.5 block text-xs font-medium text-ink-2"
+
+              <button
+                type="button"
+                onClick={() => void handleGoogleAuth()}
+                className="btn-tactile flex w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface-2 py-2.5 text-xs font-semibold text-ink-1 hover:opacity-90"
               >
-                Work email
-              </label>
-              <input
-                id="email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="engineer@company.com"
-                className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2.5 text-sm text-ink-1 placeholder:text-ink-3 focus:border-line-strong"
-              />
+                <GoogleIcon />
+                Continue with Google
+              </button>
+
+              {notice && (
+                <p className="rounded-lg border border-signal-warn/40 bg-signal-warn/10 px-3 py-2 text-xs text-signal-warn">
+                  {notice}
+                </p>
+              )}
+
+              <div className="flex items-center gap-3 text-[10px] uppercase tracking-wider text-ink-3">
+                <span className="h-px flex-1 bg-line-subtle" />
+                or sign in with email
+                <span className="h-px flex-1 bg-line-subtle" />
+              </div>
+
+              <form onSubmit={handleAuthSubmit} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="email"
+                    className="mb-1.5 block text-xs font-medium text-ink-2"
+                  >
+                    Work email
+                  </label>
+                  <input
+                    id="email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="engineer@company.com"
+                    className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2.5 text-sm text-ink-1 placeholder:text-ink-3 focus:border-line-strong"
+                  />
+                </div>
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label
+                      htmlFor="password"
+                      className="text-xs font-medium text-ink-2"
+                    >
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode("forgot");
+                        setError(null);
+                        setNotice(null);
+                      }}
+                      className="text-[11px] font-medium text-ink-3 hover:text-ink-1 hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <input
+                    id="password"
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimum 8 characters"
+                    className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2.5 text-sm text-ink-1 placeholder:text-ink-3 focus:border-line-strong"
+                  />
+                </div>
+                {error && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-signal-fail/40 bg-signal-fail/10 px-3 py-2 text-xs text-signal-fail"
+                  >
+                    {error}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="btn-tactile w-full rounded-lg bg-ink-1 py-2.5 text-sm font-semibold text-canvas hover:opacity-90 disabled:opacity-50"
+                >
+                  {submitting ? "Verifying..." : "Sign In to Console"}
+                </button>
+              </form>
             </div>
-            <div>
-              <label
-                htmlFor="password"
-                className="mb-1.5 block text-xs font-medium text-ink-2"
+          )}
+
+          {authMode === "register" && (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-xl font-bold text-ink-1">
+                    Create Account
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-3">
+                    First account gets admin permissions.
+                  </p>
+                </div>
+                <div className="text-right text-[11px] leading-snug text-ink-3">
+                  Have an account?
+                  <br />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("login");
+                      setError(null);
+                      setNotice(null);
+                    }}
+                    className="font-semibold text-signal-pass hover:underline"
+                  >
+                    Sign in
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleGoogleAuth()}
+                className="btn-tactile flex w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface-2 py-2.5 text-xs font-semibold text-ink-1 hover:opacity-90"
               >
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                required
-                minLength={8}
-                autoComplete={
-                  authMode === "login" ? "current-password" : "new-password"
-                }
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
-                className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2.5 text-sm text-ink-1 placeholder:text-ink-3 focus:border-line-strong"
-              />
+                <GoogleIcon />
+                Sign up with Google
+              </button>
+
+              <form onSubmit={handleAuthSubmit} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="full-name"
+                    className="mb-1.5 block text-xs font-medium text-ink-2"
+                  >
+                    Full name
+                  </label>
+                  <input
+                    id="full-name"
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Alex Rivera"
+                    className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2.5 text-sm text-ink-1 placeholder:text-ink-3"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="reg-email"
+                    className="mb-1.5 block text-xs font-medium text-ink-2"
+                  >
+                    Work email
+                  </label>
+                  <input
+                    id="reg-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="alex@company.com"
+                    className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2.5 text-sm text-ink-1 placeholder:text-ink-3"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="reg-password"
+                    className="mb-1.5 block text-xs font-medium text-ink-2"
+                  >
+                    Password (min 8 characters)
+                  </label>
+                  <input
+                    id="reg-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Create a strong password"
+                    className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2.5 text-sm text-ink-1 placeholder:text-ink-3"
+                  />
+                </div>
+                {error && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-signal-fail/40 bg-signal-fail/10 px-3 py-2 text-xs text-signal-fail"
+                  >
+                    {error}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="btn-tactile w-full rounded-lg bg-ink-1 py-2.5 text-sm font-semibold text-canvas hover:opacity-90 disabled:opacity-50"
+                >
+                  {submitting ? "Creating..." : "Create Account"}
+                </button>
+              </form>
             </div>
-            {error && (
-              <p
-                role="alert"
-                className="rounded-lg border border-signal-fail/40 bg-signal-fail/10 px-3 py-2 text-xs text-signal-fail"
-              >
-                {error}
-              </p>
-            )}
-            <button
-              type="submit"
-              disabled={submitting}
-              className="btn-tactile w-full rounded-lg bg-ink-1 py-2.5 text-sm font-semibold text-canvas hover:opacity-90 disabled:opacity-50"
-            >
-              {submitting
-                ? "Verifying..."
-                : authMode === "login"
-                  ? "Sign In to Console"
-                  : "Create Workspace Account"}
-            </button>
-          </form>
+          )}
+
+          {authMode === "forgot" && (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-xl font-bold text-ink-1">
+                    Reset Password
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-3">
+                    Request a single-use reset token.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("login");
+                    setError(null);
+                    setNotice(null);
+                  }}
+                  className="text-[11px] font-semibold text-signal-pass hover:underline"
+                >
+                  Back to sign in
+                </button>
+              </div>
+
+              <form onSubmit={handleForgotSubmit} className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="forgot-email"
+                    className="mb-1.5 block text-xs font-medium text-ink-2"
+                  >
+                    Account email
+                  </label>
+                  <input
+                    id="forgot-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="engineer@company.com"
+                    className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2.5 text-sm text-ink-1"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="btn-tactile w-full rounded-lg bg-ink-1 py-2.5 text-xs font-semibold text-canvas"
+                >
+                  Send Reset Token
+                </button>
+              </form>
+
+              {notice && (
+                <p className="rounded-lg border border-signal-warn/40 bg-signal-warn/10 px-3 py-2 text-xs text-signal-warn">
+                  {notice}
+                </p>
+              )}
+
+              {resetSent && (
+                <form
+                  onSubmit={handleResetSubmit}
+                  className="space-y-3 border-t border-line-subtle pt-4"
+                >
+                  <div>
+                    <label
+                      htmlFor="reset-tok"
+                      className="mb-1 block text-xs font-medium text-ink-2"
+                    >
+                      Reset token
+                    </label>
+                    <input
+                      id="reset-tok"
+                      type="text"
+                      required
+                      value={resetToken}
+                      onChange={(e) => setResetToken(e.target.value)}
+                      className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2 font-mono text-xs text-ink-1"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="reset-pw"
+                      className="mb-1 block text-xs font-medium text-ink-2"
+                    >
+                      New password
+                    </label>
+                    <input
+                      id="reset-pw"
+                      type="password"
+                      required
+                      minLength={8}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full rounded-lg border border-line-subtle bg-surface-well px-3 py-2 text-sm text-ink-1"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn-tactile w-full rounded-lg bg-signal-pass py-2.5 text-xs font-semibold text-white"
+                  >
+                    Update Password
+                  </button>
+                </form>
+              )}
+
+              {error && (
+                <p className="rounded-lg border border-signal-fail/40 bg-signal-fail/10 px-3 py-2 text-xs text-signal-fail">
+                  {error}
+                </p>
+              )}
+            </div>
+          )}
         </section>
       </div>
     );
   }
 
-  const blockedCount = projects.filter((p) => p.latest_verdict === "BLOCKED").length;
-  const readyCount = projects.filter((p) => p.latest_verdict === "READY").length;
+  const blockedCount = projects.filter(
+    (p) => p.latest_verdict === "BLOCKED",
+  ).length;
+  const readyCount = projects.filter(
+    (p) => p.latest_verdict === "READY",
+  ).length;
   const totalScans = projects.reduce((sum, p) => sum + p.scan_count, 0);
 
   return (
@@ -340,28 +690,38 @@ export default function DashboardHomePage() {
         </button>
       </div>
 
-      {/* Compact telemetry strip */}
-      <section aria-label="Portfolio summary" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <section
+        aria-label="Portfolio summary"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+      >
         <div className="rounded-xl border border-line-subtle bg-surface-1 p-4">
-          <div className="font-mono text-[11px] uppercase text-ink-3">Projects</div>
+          <div className="font-mono text-[11px] uppercase text-ink-3">
+            Projects
+          </div>
           <div className="mt-1 font-display text-2xl font-bold tabular-nums text-ink-1">
             {projects.length}
           </div>
         </div>
         <div className="rounded-xl border border-line-subtle bg-surface-1 p-4">
-          <div className="font-mono text-[11px] uppercase text-ink-3">Release Ready</div>
+          <div className="font-mono text-[11px] uppercase text-ink-3">
+            Release Ready
+          </div>
           <div className="mt-1 font-display text-2xl font-bold tabular-nums text-signal-pass">
             {readyCount}
           </div>
         </div>
         <div className="rounded-xl border border-line-subtle bg-surface-1 p-4">
-          <div className="font-mono text-[11px] uppercase text-ink-3">Blocked</div>
+          <div className="font-mono text-[11px] uppercase text-ink-3">
+            Blocked
+          </div>
           <div className="mt-1 font-display text-2xl font-bold tabular-nums text-signal-fail">
             {blockedCount}
           </div>
         </div>
         <div className="rounded-xl border border-line-subtle bg-surface-1 p-4">
-          <div className="font-mono text-[11px] uppercase text-ink-3">Total Scans</div>
+          <div className="font-mono text-[11px] uppercase text-ink-3">
+            Total Scans
+          </div>
           <div className="mt-1 font-display text-2xl font-bold tabular-nums text-ink-1">
             {totalScans}
           </div>
@@ -377,10 +737,10 @@ export default function DashboardHomePage() {
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <form
           onSubmit={handleCreateProject}
-          className="space-y-4 self-start rounded-xl border border-line-subtle bg-surface-1 p-5 lg:col-span-4"
+          className="space-y-4 self-start rounded-xl border border-line-subtle bg-surface-1 p-5"
         >
           <div>
             <h2 className="font-display text-base font-semibold text-ink-1">
@@ -453,69 +813,71 @@ export default function DashboardHomePage() {
           </button>
         </form>
 
-        <section className="space-y-3 lg:col-span-8">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-base font-semibold text-ink-1">
-              Tracked Repositories{" "}
-              <span className="ml-1 font-mono text-xs tabular-nums text-ink-3">
-                ({projects.length})
-              </span>
-            </h2>
-          </div>
-
-          {projects.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-line-strong bg-surface-1/50 p-10 text-center">
-              <p className="text-sm font-medium text-ink-2">
-                No repositories registered yet
-              </p>
-              <p className="mt-1 text-xs text-ink-3">
-                Add a project on the left to auto-detect its engineering layers,
-                tune testing parameters, and run evidence-backed audits.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {projects.map((p) => {
-                const vKey = p.latest_verdict ?? "UNSCANNED";
-                const meta = VERDICT_META[vKey];
-                return (
-                  <Link
-                    key={p.id}
-                    href={`/projects/${p.id}`}
-                    className="card-interactive group relative overflow-hidden rounded-xl border border-line-subtle bg-surface-1 p-5 pl-6"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`absolute inset-y-0 left-0 w-1 ${meta.bar}`}
-                    />
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-display text-base font-semibold text-ink-1 group-hover:text-white">
-                        {p.name}
-                      </h3>
-                      <span
-                        className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${meta.badge}`}
-                      >
-                        {meta.label}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 truncate font-mono text-xs text-ink-3">
-                      {p.source_uri}
-                    </p>
-                    <div className="mt-4 flex items-center justify-between border-t border-line-subtle pt-3 font-mono text-[11px] text-ink-3">
-                      <span className="tabular-nums">
-                        {p.scan_count} scan{p.scan_count === 1 ? "" : "s"}
-                      </span>
-                      <span className="text-ink-2 transition-transform duration-150 ease-out-expo group-hover:translate-x-0.5">
-                        Inspect &rarr;
-                      </span>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        <GitHubRepoPicker onImported={refreshProjects} />
       </div>
+
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-base font-semibold text-ink-1">
+            Tracked Repositories{" "}
+            <span className="ml-1 font-mono text-xs tabular-nums text-ink-3">
+              ({projects.length})
+            </span>
+          </h2>
+        </div>
+
+        {projects.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-line-strong bg-surface-1/50 p-10 text-center">
+            <p className="text-sm font-medium text-ink-2">
+              No repositories registered yet
+            </p>
+            <p className="mt-1 text-xs text-ink-3">
+              Add a project above or connect GitHub to import repositories
+              directly.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {projects.map((p) => {
+              const vKey = p.latest_verdict ?? "UNSCANNED";
+              const meta = VERDICT_META[vKey];
+              return (
+                <Link
+                  key={p.id}
+                  href={`/projects/${p.id}`}
+                  className="card-interactive group relative overflow-hidden rounded-xl border border-line-subtle bg-surface-1 p-5 pl-6"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-y-0 left-0 w-1 ${meta.bar}`}
+                  />
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="font-display text-base font-semibold text-ink-1">
+                      {p.name}
+                    </h3>
+                    <span
+                      className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${meta.badge}`}
+                    >
+                      {meta.label}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 truncate font-mono text-xs text-ink-3">
+                    {p.source_uri}
+                  </p>
+                  <div className="mt-4 flex items-center justify-between border-t border-line-subtle pt-3 font-mono text-[11px] text-ink-3">
+                    <span className="tabular-nums">
+                      {p.scan_count} scan{p.scan_count === 1 ? "" : "s"}
+                    </span>
+                    <span className="text-ink-2 transition-transform duration-150 ease-out-expo group-hover:translate-x-0.5">
+                      Inspect &rarr;
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

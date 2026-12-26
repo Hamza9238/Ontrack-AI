@@ -26,6 +26,26 @@ All text tokens meet WCAG AA contrast on their target surfaces without ad-hoc op
 | `--signal-warn` | `#F59E0B` | PARTIAL / CONDITIONAL / High-Medium warnings |
 | `--signal-info` | `#94A3B8` | NOT_TESTED / NOT_APPLICABLE / neutral metadata |
 
+### Light Theme Tokens (`:root[data-theme="light"]` — Swiss Paper)
+Toggled via the header theme switch and persisted in `localStorage("ontrack_theme")`:
+
+| Token | Hex | Role |
+| :--- | :--- | :--- |
+| `--bg-canvas` | `#F5F7FB` | Primary application canvas |
+| `--surface-1` | `#FFFFFF` | Primary cards, panels, header |
+| `--surface-2` | `#EDF1F7` | Controls, interactive rows, hover fills |
+| `--surface-well` | `#F1F5F9` | Code blocks, raw evidence, unified diffs |
+| `--line-subtle` | `#D6DFEC` | Hairline structural borders |
+| `--line-strong` | `#B4C2D6` | Active / hover borders |
+| `--ink-1` | `#0F172A` | Primary headings & high-emphasis labels |
+| `--ink-2` | `#334155` | Body text & descriptions |
+| `--ink-3` | `#5B687C` | Metadata, secondary captions (AA compliant) |
+| `--signal-pass` | `#059669` | Verified PASS / READY / diff additions |
+| `--signal-fail` | `#E11D48` | Confirmed FAIL / BLOCKED / Critical / diff deletions |
+| `--signal-warn` | `#D97706` | PARTIAL / CONDITIONAL / High-Medium warnings |
+| `--signal-info` | `#475569` | NOT_TESTED / NOT_APPLICABLE / neutral metadata |
+| `--signal-ai` | `#7C3AED` | AI interpretations / INCONCLUSIVE state |
+
 ## 3. Typography
 - **Display & Headings**: `Space Grotesk` (`-0.025em` tracking, `text-wrap: balance`).
 - **UI Body**: `Plus Jakarta Sans` (clean, legible humanist-geometric copy).

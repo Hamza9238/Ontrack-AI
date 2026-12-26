@@ -31,6 +31,61 @@ export interface TokenBundle {
   user: User;
 }
 
+export interface AuthProviders {
+  google_oauth_enabled: boolean;
+  google_client_id: string;
+  github_oauth_enabled: boolean;
+  smtp_enabled: boolean;
+  dev_reset_mode: boolean;
+}
+
+export interface ForgotPasswordResult {
+  status: string;
+  message: string;
+  delivery: string;
+  dev_reset_token?: string | null;
+  expires_in_minutes: number;
+}
+
+export interface GitHubStatus {
+  connected: boolean;
+  username: string;
+  email: string;
+  avatar_url: string;
+  scopes: string;
+  oauth_configured: boolean;
+}
+
+export interface GitHubRepo {
+  id: number;
+  full_name: string;
+  name: string;
+  owner: string;
+  description: string;
+  private: boolean;
+  default_branch: string;
+  clone_url: string;
+  html_url: string;
+  language: string;
+  stargazers_count: number;
+  updated_at: string;
+}
+
+export interface ExtensionCatalogItem {
+  id: string;
+  name: string;
+  category: "ide" | "agent" | "llm";
+  badge: string;
+  supported_clients: string[];
+  description: string;
+  download_url: string | null;
+  download_label: string;
+  github_url: string;
+  install_command: string;
+  config_snippet: string;
+  steps: string[];
+}
+
 export interface Project {
   id: string;
   owner_id: string;

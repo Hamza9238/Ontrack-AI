@@ -2,16 +2,19 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+:root,
+:root[data-theme="dark"] {
   --bg-canvas: #090a0d;
   --surface-1: #111318;
   --surface-2: #171a22;
   --surface-well: #06070a;
+  --header-bg: rgba(17, 19, 24, 0.94);
+  --grid-dot: rgba(243, 245, 248, 0.045);
   --line-subtle: #232834;
   --line-strong: #353d4e;
   --ink-1: #f3f5f8;
   --ink-2: #b2bac9;
-  --ink-3: #7a8496;
+  --ink-3: #838ea1;
   --signal-pass: #34d399;
   --signal-fail: #f43f5e;
   --signal-warn: #f59e0b;
@@ -19,20 +22,37 @@
   --signal-ai: #a78bfa;
   --ease-out-expo: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-out-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg-canvas: #f5f7fb;
+  --surface-1: #ffffff;
+  --surface-2: #edf1f7;
+  --surface-well: #f1f5f9;
+  --header-bg: rgba(255, 255, 255, 0.92);
+  --grid-dot: rgba(15, 23, 42, 0.06);
+  --line-subtle: #d6dfec;
+  --line-strong: #b4c2d6;
+  --ink-1: #0f172a;
+  --ink-2: #334155;
+  --ink-3: #5b687c;
+  --signal-pass: #059669;
+  --signal-fail: #e11d48;
+  --signal-warn: #d97706;
+  --signal-info: #475569;
+  --signal-ai: #7c3aed;
+  color-scheme: light;
 }
 
 html {
   background-color: var(--bg-canvas);
   color: var(--ink-1);
-  color-scheme: dark;
 }
 
 body {
   background-color: var(--bg-canvas);
-  background-image: radial-gradient(
-    rgba(243, 245, 248, 0.045) 1px,
-    transparent 1px
-  );
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
   background-size: 24px 24px;
   color: var(--ink-1);
   -webkit-font-smoothing: antialiased;
