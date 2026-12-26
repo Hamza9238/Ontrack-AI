@@ -4,59 +4,100 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OnTrack AI™ — 14-Layer Engineering Verification Console</title>
+  <script>
+    (function () {
+      try {
+        const saved = localStorage.getItem("ontrack_theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        } else {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
-    :root {
+    :root, :root[data-theme="dark"] {
       --bg-canvas: #090a0d;
       --surface-1: #111318;
       --surface-2: #171a22;
       --surface-well: #06070a;
+      --header-bg: rgba(17, 19, 24, 0.94);
+      --grid-dot: rgba(243, 245, 248, 0.045);
       --line-subtle: #232834;
       --line-strong: #353d4e;
       --ink-1: #f3f5f8;
       --ink-2: #b2bac9;
-      --ink-3: #7a8496;
+      --ink-3: #838ea1;
       --signal-pass: #34d399;
       --signal-fail: #f43f5e;
       --signal-warn: #f59e0b;
       --signal-info: #94a3b8;
       --signal-ai: #a78bfa;
+      --diff-add-bg: rgba(52, 211, 153, 0.12);
+      --diff-del-bg: rgba(244, 63, 94, 0.12);
       --ease-out-expo: cubic-bezier(0.23, 1, 0.32, 1);
       --ease-out-drawer: cubic-bezier(0.32, 0.72, 0, 1);
       --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
       --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+      color-scheme: dark;
+    }
+
+    :root[data-theme="light"] {
+      --bg-canvas: #f5f7fb;
+      --surface-1: #ffffff;
+      --surface-2: #edf1f7;
+      --surface-well: #f1f5f9;
+      --header-bg: rgba(255, 255, 255, 0.92);
+      --grid-dot: rgba(15, 23, 42, 0.06);
+      --line-subtle: #d6dfec;
+      --line-strong: #b4c2d6;
+      --ink-1: #0f172a;
+      --ink-2: #334155;
+      --ink-3: #5b687c;
+      --signal-pass: #059669;
+      --signal-fail: #e11d48;
+      --signal-warn: #d97706;
+      --signal-info: #475569;
+      --signal-ai: #7c3aed;
+      --diff-add-bg: rgba(5, 150, 105, 0.11);
+      --diff-del-bg: rgba(225, 29, 72, 0.10);
+      color-scheme: light;
     }
 
     * { box-sizing: border-box; }
-    html { background: var(--bg-canvas); color: var(--ink-1); color-scheme: dark; }
+    html { background: var(--bg-canvas); color: var(--ink-1); }
     body {
       margin: 0;
       font-family: var(--font-sans);
       background-color: var(--bg-canvas);
-      background-image: radial-gradient(rgba(243, 245, 248, 0.045) 1px, transparent 1px);
+      background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
       background-size: 24px 24px;
       color: var(--ink-1);
       -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
     }
 
     h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.025em; text-wrap: balance; margin: 0; }
+    a { color: var(--signal-ai); text-decoration: none; }
+    a:hover { text-decoration: underline; }
     .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
     .tabular { font-variant-numeric: tabular-nums; }
-
     :focus-visible { outline: 2px solid var(--ink-1); outline-offset: 2px; }
 
     header {
       position: sticky; top: 0; z-index: 20;
-      display: flex; justify-content: space-between; align-items: center; gap: 1rem;
-      padding: 0.85rem 1.5rem;
-      background: rgba(17, 19, 24, 0.94);
+      display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+      padding: 0.8rem 1.5rem;
+      background: var(--header-bg);
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--line-subtle);
     }
-    .brand-wrap { display: flex; align-items: center; gap: 0.75rem; }
+    .brand-wrap { display: flex; align-items: center; gap: 0.75rem; background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left; }
     .brand-mark {
       width: 32px; height: 32px; border-radius: 8px;
       display: inline-flex; align-items: center; justify-content: center;
@@ -64,7 +105,8 @@
       font-family: var(--font-mono); font-size: 0.75rem; font-weight: 600; color: var(--signal-pass);
     }
     .brand-title { font-family: var(--font-display); font-weight: 700; font-size: 1rem; color: var(--ink-1); }
-    .brand-sub { font-size: 0.75rem; color: var(--ink-3); display: block; }
+    .brand-sub { font-size: 0.74rem; color: var(--ink-3); display: block; }
+    .header-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 
     main { max-width: 1280px; margin: 0 auto; padding: 1.75rem 1.5rem 3rem; display: grid; gap: 1.5rem; }
 
@@ -72,7 +114,7 @@
       background: var(--surface-1);
       border: 1px solid var(--line-subtle);
       border-radius: 12px;
-      padding: 1.25rem;
+      padding: 1.35rem;
     }
     .well {
       background: var(--surface-well);
@@ -80,23 +122,40 @@
       border-radius: 9px;
       padding: 0.9rem;
     }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 1.1rem; }
     .layer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 0.75rem; }
+    .auth-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, 460px); gap: 2rem; align-items: center; padding: 1rem 0; }
+    @media (max-width: 860px) { .auth-layout { grid-template-columns: 1fr; gap: 1.25rem; } }
+
+    .auth-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; margin-bottom: 1.1rem; }
+    .corner-prompt { text-align: right; font-size: 0.76rem; color: var(--ink-3); line-height: 1.35; max-width: 170px; }
+    .link-btn {
+      background: none !important; border: none !important; padding: 0 !important;
+      color: var(--signal-pass) !important; font-size: 0.78rem; font-weight: 600; cursor: pointer; text-decoration: none;
+    }
+    .link-btn:hover { text-decoration: underline; }
+    .link-btn.subtle-link { color: var(--ink-2) !important; font-weight: 500; font-size: 0.75rem; }
+
+    .oauth-btn {
+      width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.55rem;
+      background: var(--surface-2); color: var(--ink-1); border: 1px solid var(--line-strong);
+      padding: 0.6rem 0.9rem; border-radius: 8px; font-weight: 600; font-size: 0.82rem;
+    }
+    .divider {
+      display: flex; align-items: center; gap: 0.65rem; margin: 1rem 0;
+      color: var(--ink-3); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em;
+    }
+    .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line-subtle); }
 
     /* Signature 14-Layer Telemetry Rail */
-    .rail-grid {
-      display: grid;
-      grid-template-columns: repeat(14, minmax(0, 1fr));
-      gap: 6px;
-      margin-top: 0.6rem;
-    }
+    .rail-grid { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 6px; margin-top: 0.6rem; }
     @media (max-width: 720px) { .rail-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
     .rail-seg {
       display: flex; flex-direction: column; align-items: center; gap: 5px;
       padding: 7px 4px; border-radius: 6px;
       border: 1px solid var(--line-subtle); background: var(--surface-well);
       cursor: pointer; color: var(--ink-2);
-      transition: transform 120ms var(--ease-out-expo), border-color 160ms var(--ease-out-expo), background-color 160ms var(--ease-out-expo);
+      transition: transform 120ms var(--ease-out-expo), border-color 160ms var(--ease-out-expo);
     }
     .rail-seg.active { border-color: var(--ink-1); background: var(--surface-2); }
     .rail-bar { width: 100%; height: 7px; border-radius: 2px; }
@@ -121,37 +180,44 @@
     .badge-INCONCLUSIVE { background: rgba(167,139,250,0.14); border-color: rgba(167,139,250,0.45); color: var(--signal-ai); }
 
     label { display: block; font-size: 0.78rem; font-weight: 500; color: var(--ink-2); margin-bottom: 0.3rem; }
+    .label-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem; }
+    .label-row label { margin-bottom: 0; }
     input, select {
-      width: 100%; padding: 0.55rem 0.75rem;
+      width: 100%; padding: 0.56rem 0.75rem;
       background: var(--surface-well); border: 1px solid var(--line-subtle);
       border-radius: 7px; color: var(--ink-1); font-family: inherit; font-size: 0.85rem;
-      margin-bottom: 0.75rem;
+      margin-bottom: 0.8rem;
       transition: border-color 150ms var(--ease-out-expo);
     }
     input:focus, select:focus { border-color: var(--line-strong); }
 
-    button {
+    button, .btn-link {
+      display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
       cursor: pointer; padding: 0.5rem 0.9rem; border-radius: 7px;
       border: 1px solid transparent; background: var(--ink-1); color: var(--bg-canvas);
-      font-family: var(--font-sans); font-size: 0.78rem; font-weight: 600;
+      font-family: var(--font-sans); font-size: 0.78rem; font-weight: 600; text-decoration: none;
       transition: transform 120ms var(--ease-out-expo), background-color 160ms var(--ease-out-expo), border-color 160ms var(--ease-out-expo), opacity 160ms var(--ease-out-expo);
     }
-    button:active:not(:disabled) { transform: scale(0.98); }
+    button:active:not(:disabled), .btn-link:active { transform: scale(0.98); }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
-    button.secondary { background: var(--surface-2); color: var(--ink-1); border-color: var(--line-subtle); }
-    button.accent-pass { background: var(--signal-pass); color: var(--bg-canvas); }
-    button.accent-ai { background: rgba(167,139,250,0.15); color: var(--signal-ai); border-color: rgba(167,139,250,0.45); }
+    button.secondary, .btn-link.secondary { background: var(--surface-2); color: var(--ink-1); border-color: var(--line-subtle); }
+    button.accent-pass, .btn-link.accent-pass { background: var(--signal-pass); color: #ffffff; }
+    :root[data-theme="dark"] button.accent-pass, :root[data-theme="dark"] .btn-link.accent-pass { color: #06140f; }
+    button.accent-ai { background: rgba(124,58,237,0.14); color: var(--signal-ai); border-color: rgba(124,58,237,0.45); }
+    button.danger { background: rgba(225,29,72,0.12); color: var(--signal-fail); border-color: rgba(225,29,72,0.35); }
+    button.nav-btn { background: transparent; color: var(--ink-2); border-color: transparent; padding: 0.42rem 0.7rem; }
+    button.nav-btn.active { background: var(--surface-2); color: var(--ink-1); border-color: var(--line-subtle); }
 
     .segmented {
-      display: inline-flex; gap: 4px; padding: 3px;
+      display: inline-flex; gap: 4px; padding: 3px; flex-wrap: wrap;
       background: var(--surface-well); border: 1px solid var(--line-subtle); border-radius: 8px;
     }
     .segmented button { background: transparent; color: var(--ink-2); padding: 0.38rem 0.75rem; }
     .segmented button.active { background: var(--ink-1); color: var(--bg-canvas); }
-    .segmented button.active-pass { background: var(--signal-pass); color: var(--bg-canvas); }
-    .segmented button.active-ai { background: var(--signal-ai); color: var(--bg-canvas); }
+    .segmented button.active-pass { background: var(--signal-pass); color: #ffffff; }
+    :root[data-theme="dark"] .segmented button.active-pass { color: #06140f; }
+    .segmented button.active-ai { background: var(--signal-ai); color: #ffffff; }
 
-    /* Tactile toggle switches */
     .switch-btn {
       width: 34px; height: 19px; padding: 2px; border-radius: 999px;
       background: var(--line-strong); border: none;
@@ -166,31 +232,47 @@
     .switch-btn[aria-checked="true"] .switch-knob { transform: translateX(15px); }
 
     pre {
-      background: var(--bg-canvas); padding: 0.75rem; border-radius: 7px;
-      overflow-x: auto; font-family: var(--font-mono); font-size: 0.76rem; line-height: 1.5;
-      border: 1px solid var(--line-subtle); margin: 0.6rem 0 0;
+      background: var(--bg-canvas); color: var(--ink-1); padding: 0.75rem; border-radius: 7px;
+      overflow-x: auto; font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.5;
+      border: 1px solid var(--line-subtle); margin: 0.5rem 0 0;
     }
-    .diff-add { background: rgba(52,211,153,0.12); color: var(--signal-pass); display: block; padding: 0 4px; }
-    .diff-del { background: rgba(244,63,94,0.12); color: var(--signal-fail); display: block; padding: 0 4px; }
+    .diff-add { background: var(--diff-add-bg); color: var(--signal-pass); display: block; padding: 0 4px; }
+    .diff-del { background: var(--diff-del-bg); color: var(--signal-fail); display: block; padding: 0 4px; }
     .diff-hunk { color: var(--signal-warn); display: block; padding: 0 4px; }
     .diff-meta { color: var(--ink-3); font-weight: 600; display: block; padding: 0 4px; }
     .diff-ctx { color: var(--ink-2); display: block; padding: 0 4px; }
 
+    .notice {
+      margin-top: 0.75rem; padding: 0.65rem 0.8rem; border-radius: 8px;
+      border: 1px solid var(--line-strong); background: var(--surface-2);
+      font-size: 0.78rem; color: var(--ink-2); line-height: 1.45;
+    }
+    .notice.ok { border-color: rgba(5,150,105,0.45); background: rgba(52,211,153,0.1); color: var(--signal-pass); }
+    .notice.err { border-color: rgba(225,29,72,0.45); background: rgba(244,63,94,0.1); color: var(--signal-fail); }
+    .notice.warn { border-color: rgba(217,119,6,0.45); background: rgba(245,158,11,0.1); color: var(--signal-warn); }
+
+    .repo-scroll { max-height: 310px; overflow-y: auto; display: grid; gap: 0.55rem; padding-right: 0.25rem; }
+    .ext-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 1rem; }
+    @media (max-width: 480px) { .ext-grid { grid-template-columns: 1fr; } }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.55rem 0; }
+    .chip {
+      font-family: var(--font-mono); font-size: 0.67rem; padding: 0.16rem 0.48rem;
+      border-radius: 5px; background: var(--surface-2); border: 1px solid var(--line-subtle); color: var(--ink-2);
+    }
+
     .muted { color: var(--ink-2); font-size: 0.82rem; }
     .subtle { color: var(--ink-3); font-size: 0.76rem; }
     .hidden { display: none !important; }
-    .error-msg { color: var(--signal-fail); font-size: 0.8rem; margin-top: 0.5rem; }
 
     @keyframes panelReveal {
       from { opacity: 0; transform: translateY(4px) scale(0.99); }
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
     .reveal { animation: panelReveal 200ms var(--ease-out-expo) both; }
-
     .card-lift { transition: transform 180ms var(--ease-out-expo), border-color 180ms var(--ease-out-expo); }
     @media (hover: hover) and (pointer: fine) {
       .card-lift:hover { transform: translateY(-1px); border-color: var(--line-strong); }
-      button.secondary:hover:not(:disabled) { border-color: var(--line-strong); }
+      button.secondary:hover:not(:disabled), .btn-link.secondary:hover { border-color: var(--line-strong); text-decoration: none; }
     }
     @media (prefers-reduced-motion: reduce) {
       .reveal { animation: none; transition: opacity 120ms ease-out; }
@@ -200,42 +282,164 @@
 </head>
 <body>
   <header>
-    <div class="brand-wrap">
+    <button type="button" id="brand-home-btn" class="brand-wrap" aria-label="Go to OnTrack AI home">
       <span class="brand-mark" aria-hidden="true">14</span>
-      <div>
+      <span>
         <span class="brand-title">OnTrack AI™</span>
         <span class="brand-sub">14-Layer Evidence-Backed Verification Console</span>
-      </div>
+      </span>
+    </button>
+    <div class="header-actions">
+      <button type="button" id="nav-workspace-btn" class="nav-btn active">Console</button>
+      <button type="button" id="nav-extensions-btn" class="nav-btn">Plugins &amp; Extensions</button>
+      <button type="button" id="theme-toggle-btn" class="secondary" aria-label="Toggle light or dark theme" title="Toggle Light / Dark Theme" style="padding:0.4rem 0.65rem;">
+        <span id="theme-toggle-label">Light</span>
+      </button>
+      <div id="user-bar" class="subtle" aria-live="polite">Not signed in</div>
     </div>
-    <div id="user-bar" class="subtle" aria-live="polite">Not signed in</div>
   </header>
 
   <main>
-    <section id="auth-section" class="reveal grid-2" aria-label="Authentication">
-      <form id="login-form" class="card">
-        <h2 style="margin-bottom:0.25rem;">Sign In</h2>
-        <p class="subtle" style="margin:0 0 1rem;">Access your projects, 14-layer audit history, and remediation approvals.</p>
-        <label for="login-email">Work email</label>
-        <input id="login-email" type="email" required autocomplete="email" placeholder="engineer@company.com" />
-        <label for="login-password">Password</label>
-        <input id="login-password" type="password" required minlength="8" autocomplete="current-password" placeholder="Minimum 8 characters" />
-        <button type="submit" style="width:100%;">Sign In to Console</button>
-        <div id="login-error" class="error-msg" role="alert"></div>
-      </form>
-      <form id="register-form" class="card">
-        <h2 style="margin-bottom:0.25rem;">Create Workspace Account</h2>
-        <p class="subtle" style="margin:0 0 1rem;">First registered account bootstraps with platform admin permissions.</p>
-        <label for="reg-name">Full name</label>
-        <input id="reg-name" type="text" required placeholder="Alex Rivera" />
-        <label for="reg-email">Work email</label>
-        <input id="reg-email" type="email" required autocomplete="email" placeholder="alex@company.com" />
-        <label for="reg-password">Password (min 8 characters)</label>
-        <input id="reg-password" type="password" required minlength="8" autocomplete="new-password" />
-        <button type="submit" style="width:100%;">Create Account</button>
-        <div id="reg-error" class="error-msg" role="alert"></div>
-      </form>
+    <!-- Auth Start Page: Sign In by default with corner Create Account switcher -->
+    <section id="auth-section" class="reveal auth-layout" aria-label="Authentication">
+      <div style="display:grid;gap:1.15rem;">
+        <span class="badge badge-PASS" style="width:fit-content;">14-Layer Evidence-Backed Verification</span>
+        <h1 style="font-size:clamp(1.8rem, 3.2vw, 2.5rem);line-height:1.12;">
+          Know what was actually verified before you ship.
+        </h1>
+        <p class="muted" style="margin:0;max-width:520px;line-height:1.6;">
+          OnTrack AI inspects architecture, APIs, databases, auth, containers, CI/CD, observability,
+          testing, and scaling — separating deterministic SHA-256 tool evidence from AI commentary and
+          enforcing honest release gates.
+        </p>
+        <div class="card" style="padding:1rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem;">
+            <span class="mono subtle">14-LAYER TELEMETRY PREVIEW</span>
+            <span class="mono subtle">6 HONEST STATES</span>
+          </div>
+          <div class="rail-grid" id="auth-preview-rail"></div>
+        </div>
+        <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+          <button type="button" id="hero-extensions-btn" class="secondary">Browse IDE Plugins &amp; MCP Extensions &rarr;</button>
+          <a href="https://github.com/Hamza9238/Ontrack-AI" target="_blank" rel="noopener noreferrer" class="btn-link secondary">GitHub Repository</a>
+        </div>
+      </div>
+
+      <!-- Focused Single-Mode Auth Card -->
+      <div class="card" style="padding:1.5rem;">
+        <!-- LOGIN VIEW (DEFAULT) -->
+        <div id="auth-view-login">
+          <div class="auth-card-head">
+            <div>
+              <h2>Sign In</h2>
+              <p class="subtle" style="margin:0.25rem 0 0;">Access your projects &amp; audits.</p>
+            </div>
+            <div class="corner-prompt">
+              New here?<br />
+              <button type="button" id="switch-to-register" class="link-btn">Create an account</button>
+            </div>
+          </div>
+
+          <button type="button" id="google-signin-btn" class="oauth-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.4H12v4.6h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z"/>
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.9-5H1.1v3.1A12 12 0 0 0 12 24z"/>
+              <path fill="#FBBC05" d="M5.1 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.1a12 12 0 0 0 0 10.8l4-3.1z"/>
+              <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.1 6.6l4 3.1c1-2.9 3.7-4.9 6.9-4.9z"/>
+            </svg>
+            Continue with Google
+          </button>
+          <div id="google-setup-notice" class="notice hidden"></div>
+
+          <div class="divider">or sign in with email</div>
+
+          <form id="login-form">
+            <label for="login-email">Work email</label>
+            <input id="login-email" type="email" required autocomplete="email" placeholder="engineer@company.com" />
+            <div class="label-row">
+              <label for="login-password">Password</label>
+              <button type="button" id="switch-to-forgot" class="link-btn subtle-link">Forgot password?</button>
+            </div>
+            <input id="login-password" type="password" required minlength="8" autocomplete="current-password" placeholder="Minimum 8 characters" />
+            <button type="submit" style="width:100%;">Sign In to Console</button>
+            <div id="login-notice" class="notice hidden" role="status"></div>
+          </form>
+
+          <p class="subtle" style="text-align:center;margin:1rem 0 0;">
+            Don't have an account? <button type="button" id="footer-to-register" class="link-btn">Create one</button>
+          </p>
+        </div>
+
+        <!-- REGISTER VIEW -->
+        <div id="auth-view-register" class="hidden">
+          <div class="auth-card-head">
+            <div>
+              <h2>Create Account</h2>
+              <p class="subtle" style="margin:0.25rem 0 0;">First account gets admin access.</p>
+            </div>
+            <div class="corner-prompt">
+              Already registered?<br />
+              <button type="button" id="switch-to-login-from-reg" class="link-btn">Sign in</button>
+            </div>
+          </div>
+
+          <button type="button" id="google-signup-btn" class="oauth-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.4H12v4.6h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z"/>
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.9-5H1.1v3.1A12 12 0 0 0 12 24z"/>
+              <path fill="#FBBC05" d="M5.1 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.1a12 12 0 0 0 0 10.8l4-3.1z"/>
+              <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.1 6.6l4 3.1c1-2.9 3.7-4.9 6.9-4.9z"/>
+            </svg>
+            Sign up with Google
+          </button>
+
+          <div class="divider">or register with email</div>
+
+          <form id="register-form">
+            <label for="reg-name">Full name</label>
+            <input id="reg-name" type="text" required placeholder="Alex Rivera" />
+            <label for="reg-email">Work email</label>
+            <input id="reg-email" type="email" required autocomplete="email" placeholder="alex@company.com" />
+            <label for="reg-password">Password (min 8 characters)</label>
+            <input id="reg-password" type="password" required minlength="8" autocomplete="new-password" placeholder="Create a strong password" />
+            <button type="submit" style="width:100%;">Create Account</button>
+            <div id="reg-notice" class="notice hidden" role="alert"></div>
+          </form>
+        </div>
+
+        <!-- FORGOT PASSWORD VIEW -->
+        <div id="auth-view-forgot" class="hidden">
+          <div class="auth-card-head">
+            <div>
+              <h2>Reset Password</h2>
+              <p class="subtle" style="margin:0.25rem 0 0;">Request a single-use reset token.</p>
+            </div>
+            <div class="corner-prompt">
+              Remembered it?<br />
+              <button type="button" id="switch-to-login-from-forgot" class="link-btn">Back to sign in</button>
+            </div>
+          </div>
+
+          <form id="forgot-form">
+            <label for="forgot-email">Account email</label>
+            <input id="forgot-email" type="email" required autocomplete="email" placeholder="engineer@company.com" />
+            <button type="submit" style="width:100%;">Send Reset Token</button>
+          </form>
+          <div id="forgot-notice" class="notice hidden" role="status"></div>
+
+          <form id="reset-form" class="hidden" style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line-subtle);">
+            <label for="reset-token-input">Reset token</label>
+            <input id="reset-token-input" type="text" required class="mono" placeholder="Paste your reset token" />
+            <label for="reset-new-password">New password (min 8 characters)</label>
+            <input id="reset-new-password" type="password" required minlength="8" autocomplete="new-password" placeholder="Enter new password" />
+            <button type="submit" class="accent-pass" style="width:100%;">Update Password</button>
+            <div id="reset-notice" class="notice hidden" role="status"></div>
+          </form>
+        </div>
+      </div>
     </section>
 
+    <!-- Authenticated Workspace -->
     <section id="workspace-section" class="hidden reveal" style="display:grid;gap:1.25rem;" aria-label="Dashboard Workspace">
       <div class="grid-2">
         <div class="card">
@@ -255,10 +459,48 @@
             <button type="submit">Add Project</button>
           </form>
         </div>
-        <div class="card">
-          <h2 style="margin-bottom:0.75rem;">Tracked Projects</h2>
-          <div id="projects-list" class="muted">No projects registered yet.</div>
+
+        <!-- Direct GitHub Account Connection & Repo Picker -->
+        <div class="card" id="github-panel">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;margin-bottom:0.6rem;">
+            <div>
+              <h2>GitHub Repositories</h2>
+              <p class="subtle" style="margin:0.2rem 0 0;">Connect your GitHub account to pick and audit repos directly.</p>
+            </div>
+            <span id="gh-status-badge" class="badge badge-NOT_TESTED">DISCONNECTED</span>
+          </div>
+
+          <div id="gh-connect-view">
+            <button type="button" id="gh-oauth-btn" class="secondary hidden" style="width:100%;margin-bottom:0.75rem;">Connect with GitHub OAuth</button>
+            <form id="gh-pat-form">
+              <label for="gh-pat-input">GitHub Personal Access Token (<code>repo</code>, <code>read:user</code>)</label>
+              <input id="gh-pat-input" type="password" class="mono" required placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" />
+              <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+                <button type="submit">Connect GitHub</button>
+                <a href="https://github.com/settings/tokens/new?scopes=repo,read:user&description=OnTrack+AI" target="_blank" rel="noopener noreferrer" class="subtle">Create token on GitHub &rarr;</a>
+              </div>
+            </form>
+            <div id="gh-connect-notice" class="notice hidden"></div>
+          </div>
+
+          <div id="gh-connected-view" class="hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.6rem;">
+              <div class="mono" style="font-size:0.8rem;" id="gh-user-label"></div>
+              <div style="display:flex;gap:0.4rem;">
+                <button type="button" id="gh-refresh-btn" class="secondary" style="padding:0.32rem 0.65rem;">Refresh</button>
+                <button type="button" id="gh-disconnect-btn" class="danger" style="padding:0.32rem 0.65rem;">Disconnect</button>
+              </div>
+            </div>
+            <label for="gh-repo-search">Filter repositories</label>
+            <input id="gh-repo-search" type="search" placeholder="Search owner/repo..." style="margin-bottom:0.65rem;" />
+            <div id="gh-repo-list" class="repo-scroll subtle">Loading repositories...</div>
+          </div>
         </div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-bottom:0.75rem;">Tracked Projects</h2>
+        <div id="projects-list" class="muted">No projects registered yet.</div>
       </div>
 
       <section id="config-section" class="card hidden reveal" aria-label="Layer Selection and Testing Parameters">
@@ -313,12 +555,39 @@
         <div id="tab-prompt" class="hidden reveal"></div>
       </section>
     </section>
+
+    <!-- Extensions & Plugins Hub (accessible signed-out OR signed-in) -->
+    <section id="extensions-section" class="hidden reveal" style="display:grid;gap:1.1rem;" aria-label="Plugins and IDE Extensions Hub">
+      <div class="card" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:0.9rem;">
+        <div>
+          <span class="badge badge-INCONCLUSIVE" style="margin-bottom:0.45rem;">IDE &amp; LLM Integrations</span>
+          <h1 style="font-size:1.65rem;">Plugins, Extensions &amp; Any-LLM Setup</h1>
+          <p class="muted" style="margin:0.3rem 0 0;max-width:680px;">
+            Install OnTrack AI directly in VS Code, Cursor, Windsurf, Antigravity, Claude Code, Neovim,
+            Zed, JetBrains, or use the plain-text <code>.txt</code> prompt workflow with ChatGPT, Gemini,
+            Codex, or any local LLM.
+          </p>
+        </div>
+        <div class="segmented" role="tablist" aria-label="Filter extensions">
+          <button type="button" class="active" data-ext-cat="all">All</button>
+          <button type="button" data-ext-cat="ide">IDEs &amp; Editors</button>
+          <button type="button" data-ext-cat="agent">AI Agents &amp; MCP</button>
+          <button type="button" data-ext-cat="llm">Any LLM</button>
+        </div>
+      </div>
+      <div id="extensions-grid" class="ext-grid">
+        <div class="card muted">Loading extensions catalog...</div>
+      </div>
+    </section>
   </main>
 
   <script>
     const state = {
       token: localStorage.getItem("ontrack_token") || "",
       user: null,
+      providers: { google_oauth_enabled: false, github_oauth_enabled: false, smtp_enabled: false, dev_reset_mode: true },
+      activeView: "main",
+      authView: "login",
       activeProjectId: null,
       activeScanId: null,
       selectionMode: "auto",
@@ -331,7 +600,14 @@
       lastAi: [],
       lastPrompt: "",
       approvedRemRules: new Set(),
+      ghRepos: [],
+      extensionsCatalog: [],
+      extCategory: "all",
     };
+
+    function esc(v) {
+      return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
 
     async function api(path, opts = {}) {
       const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
@@ -355,8 +631,13 @@
       return res.text();
     }
 
-    function esc(v) {
-      return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    function setNotice(id, text, kind = "err") {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (!text) { el.classList.add("hidden"); el.textContent = ""; return; }
+      el.className = "notice " + kind;
+      el.textContent = text;
+      el.classList.remove("hidden");
     }
 
     function formatDiff(diffText) {
@@ -370,34 +651,354 @@
       }).join("");
     }
 
+    /* ---- Theme Toggle ---- */
+    function applyTheme(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      localStorage.setItem("ontrack_theme", theme);
+      document.getElementById("theme-toggle-label").textContent = theme === "light" ? "Dark" : "Light";
+    }
+    document.getElementById("theme-toggle-btn").addEventListener("click", () => {
+      const current = document.documentElement.getAttribute("data-theme") || "dark";
+      applyTheme(current === "light" ? "dark" : "light");
+    });
+
+    /* ---- Navigation & Auth View Switcher ---- */
+    function setAuthView(view) {
+      state.authView = view;
+      ["login", "register", "forgot"].forEach((v) => {
+        document.getElementById("auth-view-" + v).classList.toggle("hidden", v !== view);
+      });
+      setNotice("google-setup-notice", "");
+    }
+
+    function setMainView(view) {
+      state.activeView = view;
+      const isExt = view === "extensions";
+      document.getElementById("nav-extensions-btn").classList.toggle("active", isExt);
+      document.getElementById("nav-workspace-btn").classList.toggle("active", !isExt);
+      document.getElementById("extensions-section").classList.toggle("hidden", !isExt);
+      document.getElementById("auth-section").classList.toggle("hidden", isExt || !!state.user);
+      document.getElementById("workspace-section").classList.toggle("hidden", isExt || !state.user);
+      if (isExt && !state.extensionsCatalog.length) void loadExtensionsCatalog();
+    }
+
+    document.getElementById("brand-home-btn").addEventListener("click", () => setMainView("main"));
+    document.getElementById("nav-workspace-btn").addEventListener("click", () => setMainView("main"));
+    document.getElementById("nav-extensions-btn").addEventListener("click", () => setMainView("extensions"));
+    document.getElementById("hero-extensions-btn").addEventListener("click", () => setMainView("extensions"));
+
+    document.getElementById("switch-to-register").addEventListener("click", () => setAuthView("register"));
+    document.getElementById("footer-to-register").addEventListener("click", () => setAuthView("register"));
+    document.getElementById("switch-to-login-from-reg").addEventListener("click", () => setAuthView("login"));
+    document.getElementById("switch-to-forgot").addEventListener("click", () => setAuthView("forgot"));
+    document.getElementById("switch-to-login-from-forgot").addEventListener("click", () => setAuthView("login"));
+
+    /* ---- Google Sign-In ---- */
+    async function triggerGoogleOAuth() {
+      if (state.providers.google_oauth_enabled) {
+        window.location.href = "/api/v1/auth/google/start";
+        return;
+      }
+      setNotice(
+        "google-setup-notice",
+        "Google OAuth is not configured on this local server yet. Set ONTRACK_GOOGLE_CLIENT_ID and " +
+        "ONTRACK_GOOGLE_CLIENT_SECRET (redirect URI: " + window.location.origin + "/api/v1/auth/google/callback) " +
+        "and restart OnTrack AI.",
+        "warn"
+      );
+      if (state.authView === "register") {
+        setAuthView("login");
+        setNotice(
+          "google-setup-notice",
+          "Google OAuth is not configured on this local server yet. Set ONTRACK_GOOGLE_CLIENT_ID and " +
+          "ONTRACK_GOOGLE_CLIENT_SECRET and restart OnTrack AI.",
+          "warn"
+        );
+      }
+    }
+    document.getElementById("google-signin-btn").addEventListener("click", triggerGoogleOAuth);
+    document.getElementById("google-signup-btn").addEventListener("click", triggerGoogleOAuth);
+
+    /* ---- Preview Rail ---- */
+    function renderAuthPreviewRail() {
+      const states = ["PASS", "PARTIAL", "PASS", "FAIL", "PARTIAL", "FAIL", "NOT_TESTED", "PASS", "FAIL", "NOT_APPLICABLE", "PARTIAL", "NOT_TESTED", "PASS", "PARTIAL"];
+      document.getElementById("auth-preview-rail").innerHTML = states.map((st, idx) => `
+        <div class="rail-seg" style="cursor:default;">
+          <span class="rail-bar rail-${st}"></span>
+          <span class="mono" style="font-size:0.65rem;">${String(idx + 1).padStart(2, "0")}</span>
+        </div>`).join("");
+    }
+
+    /* ---- Extensions Hub ---- */
+    function renderExtensions() {
+      const grid = document.getElementById("extensions-grid");
+      const filtered = state.extCategory === "all"
+        ? state.extensionsCatalog
+        : state.extensionsCatalog.filter((it) => it.category === state.extCategory);
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="card subtle">No extensions match this filter.</div>`;
+        return;
+      }
+      grid.innerHTML = filtered.map((item) => `
+        <article class="card card-lift" style="display:flex;flex-direction:column;gap:0.65rem;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;">
+            <h3 style="font-size:1.05rem;">${esc(item.name)}</h3>
+            <span class="badge badge-INCONCLUSIVE">${esc(item.badge)}</span>
+          </div>
+          <p class="muted" style="margin:0;line-height:1.5;">${esc(item.description)}</p>
+          <div class="chip-row">${(item.supported_clients || []).map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+            ${item.download_url ? `<a href="${esc(item.download_url)}" class="btn-link accent-pass">${esc(item.download_label || "Download")}</a>` : ""}
+            <a href="${esc(item.github_url)}" target="_blank" rel="noopener noreferrer" class="btn-link secondary">View on GitHub</a>
+          </div>
+          <div>
+            <div class="label-row">
+              <span class="mono subtle">INSTALL / RUN COMMAND</span>
+              <button type="button" class="link-btn" data-copy="${esc(item.install_command)}">Copy</button>
+            </div>
+            <pre>${esc(item.install_command)}</pre>
+          </div>
+          <div>
+            <div class="label-row">
+              <span class="mono subtle">CONFIGURATION SNIPPET</span>
+              <button type="button" class="link-btn" data-copy="${esc(item.config_snippet)}">Copy</button>
+            </div>
+            <pre>${esc(item.config_snippet)}</pre>
+          </div>
+          <ol class="subtle" style="margin:0.2rem 0 0;padding-left:1.15rem;line-height:1.55;">
+            ${(item.steps || []).map((s) => `<li>${esc(s)}</li>`).join("")}
+          </ol>
+        </article>`).join("");
+
+      grid.querySelectorAll("[data-copy]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(btn.dataset.copy || "");
+            const old = btn.textContent;
+            btn.textContent = "Copied!";
+            setTimeout(() => { btn.textContent = old; }, 1400);
+          } catch {
+            btn.textContent = "Copy failed";
+          }
+        });
+      });
+    }
+
+    async function loadExtensionsCatalog() {
+      try {
+        const data = await api("/api/v1/extensions/catalog");
+        state.extensionsCatalog = data.items || [];
+        renderExtensions();
+      } catch (err) {
+        document.getElementById("extensions-grid").innerHTML =
+          `<div class="card"><div class="notice err">Failed to load extensions catalog: ${esc(err.message)}</div></div>`;
+      }
+    }
+
+    document.querySelectorAll("[data-ext-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-ext-cat]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.extCategory = btn.dataset.extCat;
+        renderExtensions();
+      });
+    });
+
+    /* ---- Boot & OAuth Callback Handling ---- */
     async function boot() {
+      applyTheme(document.documentElement.getAttribute("data-theme") || "dark");
+      renderAuthPreviewRail();
+      try { state.providers = await api("/api/v1/auth/providers"); } catch {}
+
+      const params = new URLSearchParams(window.location.search);
+      const oauthCode = params.get("oauth_code");
+      const resetTokenParam = params.get("reset_token");
+      const authError = params.get("auth_error");
+      const ghConnectedParam = params.get("github_connected");
+
+      if (oauthCode) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        try {
+          const bundle = await api("/api/v1/auth/oauth/exchange", {
+            method: "POST",
+            body: JSON.stringify({ code: oauthCode }),
+          });
+          state.token = bundle.access_token;
+          state.user = bundle.user;
+          localStorage.setItem("ontrack_token", state.token);
+        } catch (err) {
+          setNotice("login-notice", "Google Sign-In failed: " + err.message, "err");
+        }
+      } else if (authError) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setNotice("login-notice", "Authentication error: " + authError, "err");
+      } else if (resetTokenParam) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setAuthView("forgot");
+        document.getElementById("reset-form").classList.remove("hidden");
+        document.getElementById("reset-token-input").value = resetTokenParam;
+      }
+
       if (!state.token) return;
       try {
-        state.user = await api("/api/v1/auth/me");
-        showWorkspace();
+        if (!state.user) state.user = await api("/api/v1/auth/me");
+        if (ghConnectedParam) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+        await showWorkspace();
       } catch {
         state.token = "";
+        state.user = null;
         localStorage.removeItem("ontrack_token");
       }
     }
 
     async function showWorkspace() {
-      document.getElementById("auth-section").classList.add("hidden");
-      document.getElementById("workspace-section").classList.remove("hidden");
-      document.getElementById("user-bar").innerHTML = `<span style="color:var(--ink-1);font-weight:600;">${esc(state.user.full_name)}</span> <span class="mono">(${esc(state.user.role)})</span> <button id="logout-btn" class="secondary" type="button" style="margin-left:0.5rem;">Sign Out</button>`;
+      document.getElementById("user-bar").innerHTML =
+        `<span style="color:var(--ink-1);font-weight:600;">${esc(state.user.full_name)}</span> ` +
+        `<span class="mono">(${esc(state.user.role)})</span> ` +
+        `<button id="logout-btn" class="secondary" type="button" style="margin-left:0.4rem;padding:0.35rem 0.65rem;">Sign Out</button>`;
       document.getElementById("logout-btn").addEventListener("click", async () => {
         await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
         state.token = "";
+        state.user = null;
         localStorage.removeItem("ontrack_token");
         location.reload();
       });
-      await loadProjects();
+      setMainView("main");
+      await Promise.all([loadProjects(), loadGitHubStatus()]);
     }
 
+    /* ---- GitHub Account & Repo Picker ---- */
+    function renderGitHubRepos() {
+      const container = document.getElementById("gh-repo-list");
+      const q = (document.getElementById("gh-repo-search").value || "").trim().toLowerCase();
+      const filtered = q
+        ? state.ghRepos.filter((r) => r.full_name.toLowerCase().includes(q) || (r.description || "").toLowerCase().includes(q))
+        : state.ghRepos;
+      if (!filtered.length) {
+        container.innerHTML = `<div class="subtle">No repositories matched your filter.</div>`;
+        return;
+      }
+      container.innerHTML = filtered.map((r) => `
+        <div class="well" style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;padding:0.65rem 0.75rem;">
+          <div style="min-width:0;flex:1;">
+            <div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;">
+              <strong style="font-size:0.83rem;">${esc(r.full_name)}</strong>
+              <span class="badge ${r.private ? "badge-PARTIAL" : "badge-NOT_APPLICABLE"}">${r.private ? "PRIVATE" : "PUBLIC"}</span>
+            </div>
+            <div class="mono subtle" style="margin-top:0.15rem;">${esc(r.language || "unknown")} · ${esc(r.default_branch)}</div>
+          </div>
+          <div style="display:flex;gap:0.35rem;">
+            <button type="button" class="secondary" style="padding:0.3rem 0.55rem;font-size:0.72rem;" data-gh-import="${esc(r.full_name)}" data-gh-scan="0">Import</button>
+            <button type="button" class="accent-pass" style="padding:0.3rem 0.55rem;font-size:0.72rem;" data-gh-import="${esc(r.full_name)}" data-gh-scan="1">Import &amp; Scan</button>
+          </div>
+        </div>`).join("");
+
+      container.querySelectorAll("[data-gh-import]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const repo = state.ghRepos.find((x) => x.full_name === btn.dataset.ghImport);
+          if (!repo) return;
+          const runScan = btn.dataset.ghScan === "1";
+          const orig = btn.textContent;
+          btn.disabled = true; btn.textContent = runScan ? "Scanning..." : "Importing...";
+          try {
+            const res = await api("/api/v1/integrations/github/import", {
+              method: "POST",
+              body: JSON.stringify({
+                full_name: repo.full_name,
+                name: repo.name,
+                clone_url: repo.clone_url,
+                default_branch: repo.default_branch,
+                description: repo.description || "",
+                run_scan: runScan,
+              }),
+            });
+            await loadProjects();
+            if (res.scan && res.scan.id) {
+              await openScan(res.project.id, res.scan.id);
+            }
+          } catch (err) {
+            alert("GitHub import failed: " + err.message);
+          } finally {
+            btn.disabled = false; btn.textContent = orig;
+          }
+        });
+      });
+    }
+
+    async function loadGitHubRepos() {
+      const container = document.getElementById("gh-repo-list");
+      container.innerHTML = `<div class="subtle">Loading repositories from GitHub...</div>`;
+      try {
+        state.ghRepos = await api("/api/v1/integrations/github/repos");
+        renderGitHubRepos();
+      } catch (err) {
+        container.innerHTML = `<div class="notice err">${esc(err.message)}</div>`;
+      }
+    }
+
+    async function loadGitHubStatus() {
+      try {
+        const st = await api("/api/v1/integrations/github/status");
+        const badge = document.getElementById("gh-status-badge");
+        document.getElementById("gh-oauth-btn").classList.toggle("hidden", !st.oauth_configured);
+        if (st.connected) {
+          badge.textContent = "CONNECTED";
+          badge.className = "badge badge-PASS";
+          document.getElementById("gh-connect-view").classList.add("hidden");
+          document.getElementById("gh-connected-view").classList.remove("hidden");
+          document.getElementById("gh-user-label").textContent = "@" + st.username + (st.scopes ? " · " + st.scopes : "");
+          await loadGitHubRepos();
+        } else {
+          badge.textContent = "DISCONNECTED";
+          badge.className = "badge badge-NOT_TESTED";
+          document.getElementById("gh-connect-view").classList.remove("hidden");
+          document.getElementById("gh-connected-view").classList.add("hidden");
+        }
+      } catch {}
+    }
+
+    document.getElementById("gh-oauth-btn").addEventListener("click", async () => {
+      try {
+        const data = await api("/api/v1/integrations/github/oauth/start", { method: "POST" });
+        window.location.href = data.authorize_url;
+      } catch (err) {
+        setNotice("gh-connect-notice", err.message, "warn");
+      }
+    });
+
+    document.getElementById("gh-pat-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setNotice("gh-connect-notice", "");
+      try {
+        await api("/api/v1/integrations/github/connect", {
+          method: "POST",
+          body: JSON.stringify({ access_token: document.getElementById("gh-pat-input").value }),
+        });
+        document.getElementById("gh-pat-input").value = "";
+        await loadGitHubStatus();
+      } catch (err) {
+        setNotice("gh-connect-notice", err.message, "err");
+      }
+    });
+
+    document.getElementById("gh-disconnect-btn").addEventListener("click", async () => {
+      await api("/api/v1/integrations/github/disconnect", { method: "DELETE" });
+      state.ghRepos = [];
+      await loadGitHubStatus();
+    });
+    document.getElementById("gh-refresh-btn").addEventListener("click", loadGitHubRepos);
+    document.getElementById("gh-repo-search").addEventListener("input", renderGitHubRepos);
+
+    /* ---- Projects, Layer Config & Report Views ---- */
     async function loadProjects() {
       const items = await api("/api/v1/projects");
       const container = document.getElementById("projects-list");
-      if (!items.length) { container.textContent = "No repositories registered yet. Add one on the left."; return; }
+      if (!items.length) {
+        container.textContent = "No repositories registered yet. Add one above or import directly from GitHub.";
+        return;
+      }
       container.innerHTML = items.map((p) => `
         <div class="well" style="margin-bottom:0.6rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.6rem;">
           <div>
@@ -457,7 +1058,7 @@
           const t = (p.param_type === "int" || p.param_type === "float") ? "number" : "text";
           return `<div style="padding:0.35rem 0;">
             <label>${esc(p.label)} ${p.unit ? "(" + esc(p.unit) + ")" : ""}</label>
-            <input type="${t}" class="mono" style="margin-bottom:0.2rem;" step="${p.param_type === "float" ? "0.1" : "1"}" value="${esc(Array.isArray(val) ? val.join(", ") : val)}" data-clayer="${esc(l.layer)}" data-ckey="${esc(p.key)}" data-ctype="${esc(p.param_type)}" />
+            <input type="${t}" aria-label="${esc(p.label)}" class="mono" style="margin-bottom:0.2rem;" step="${p.param_type === "float" ? "0.1" : "1"}" value="${esc(Array.isArray(val) ? val.join(", ") : val)}" data-clayer="${esc(l.layer)}" data-ckey="${esc(p.key)}" data-ctype="${esc(p.param_type)}" />
             <div class="subtle">${esc(p.description)}</div>
           </div>`;
         }).join("");
@@ -631,9 +1232,7 @@
         try {
           await navigator.clipboard.writeText(state.lastPrompt || "");
           btn.textContent = "Copied!";
-        } catch {
-          btn.textContent = "Copy failed";
-        }
+        } catch { btn.textContent = "Copy failed"; }
         setTimeout(() => { btn.textContent = "Copy Prompt for AI Agent"; }, 1600);
       });
       document.getElementById("download-prompt-btn").addEventListener("click", () => {
@@ -737,8 +1336,10 @@
       });
     });
 
+    /* ---- Auth Form Submissions ---- */
     document.getElementById("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      setNotice("login-notice", "");
       try {
         const data = await api("/api/v1/auth/login", {
           method: "POST",
@@ -749,12 +1350,15 @@
         });
         state.token = data.access_token; state.user = data.user;
         localStorage.setItem("ontrack_token", state.token);
-        showWorkspace();
-      } catch (err) { document.getElementById("login-error").textContent = err.message; }
+        await showWorkspace();
+      } catch (err) {
+        setNotice("login-notice", err.message, "err");
+      }
     });
 
     document.getElementById("register-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      setNotice("reg-notice", "");
       try {
         const data = await api("/api/v1/auth/register", {
           method: "POST",
@@ -766,8 +1370,49 @@
         });
         state.token = data.access_token; state.user = data.user;
         localStorage.setItem("ontrack_token", state.token);
-        showWorkspace();
-      } catch (err) { document.getElementById("reg-error").textContent = err.message; }
+        await showWorkspace();
+      } catch (err) {
+        setNotice("reg-notice", err.message, "err");
+      }
+    });
+
+    document.getElementById("forgot-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setNotice("forgot-notice", "");
+      setNotice("reset-notice", "");
+      try {
+        const res = await api("/api/v1/auth/forgot-password", {
+          method: "POST",
+          body: JSON.stringify({ email: document.getElementById("forgot-email").value }),
+        });
+        setNotice("forgot-notice", res.message, res.delivery === "dev_token" ? "warn" : "ok");
+        document.getElementById("reset-form").classList.remove("hidden");
+        if (res.dev_reset_token) {
+          document.getElementById("reset-token-input").value = res.dev_reset_token;
+        }
+      } catch (err) {
+        setNotice("forgot-notice", err.message, "err");
+      }
+    });
+
+    document.getElementById("reset-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setNotice("reset-notice", "");
+      try {
+        await api("/api/v1/auth/reset-password", {
+          method: "POST",
+          body: JSON.stringify({
+            token: document.getElementById("reset-token-input").value,
+            new_password: document.getElementById("reset-new-password").value,
+          }),
+        });
+        setAuthView("login");
+        setNotice("login-notice", "Password updated successfully. You can now sign in with your new password.", "ok");
+        e.target.reset();
+        document.getElementById("reset-form").classList.add("hidden");
+      } catch (err) {
+        setNotice("reset-notice", err.message, "err");
+      }
     });
 
     document.getElementById("project-form").addEventListener("submit", async (e) => {
